@@ -1,7 +1,15 @@
-# Prompt Vault — Cinnamon desklet
+# Prompt Vault — Cinnamon desklet **and** standalone app
 
-A small, fast desktop widget for **Linux Mint / Cinnamon** to store the prompts
+A small, fast tool for **Linux Mint / Cinnamon** to store the prompts
 you reuse, find them instantly, and copy them to the clipboard with one click.
+
+You can use either:
+
+- the **standalone app** (`prompt-vault`) — open it when you need it, with a normal window and a real multiline editor; or
+- the **Cinnamon desklet** — always visible on the desktop.
+
+Both share the same vault (`~/.local/share/prompt-vault@alex/`).  
+**Super+Ctrl+1–9 paste works even when the app and desklet are closed** (Cinnamon shortcuts → CLI).
 
 ![type: Cinnamon desklet](https://img.shields.io/badge/Cinnamon-desklet-blue)
 
@@ -28,6 +36,29 @@ you reuse, find them instantly, and copy them to the clipboard with one click.
   setting is on**. Auto-backup is optional; it is not a substitute for Export.
 - **Portable** — point the data folder at a synced location (Dropbox, Nextcloud,
   a git repo, a USB stick) to take your prompts anywhere.
+
+## Standalone app (recommended UI)
+
+Same idea as ChapterCheck: a real desktop window you open when you need it.
+The UI is a **local WebKit view** (ink stage, mint accent, 48px targets) talking
+to a locked Python vault — no network, no remote URLs.
+
+```bash
+./install.sh                 # app + icon + menu + login autostart
+./install.sh --shortcuts     # also register Super+Ctrl+1–9
+./install.sh --no-autostart  # install without starting at login
+prompt-vault                 # open when you need it
+```
+
+| Always on screen | Action |
+| --- | --- |
+| **+ New** | Create (prompt text first; name optional) |
+| **Copy · Edit · ★ · Delete** | On every card — nothing hidden |
+| **All / ★ Favorites** | Filter (search finds the rest) |
+| **Backup · Import · Shortcuts · Light** | Footer |
+| `Ctrl+N` / `Ctrl+F` / `Ctrl+S` | New / Find / Backup |
+
+Assign paste keys 1–9 when editing, then **Super+Ctrl+1–9** pastes from any focused field — even after you close the window. The app and desklet share one vault; mutations always reload under the shared lock so CLI hotkeys cannot lose counts.
 
 ## Typing in a desklet (how focus works)
 

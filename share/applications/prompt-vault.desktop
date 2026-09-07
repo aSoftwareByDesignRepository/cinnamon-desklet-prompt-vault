@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Prompt Vault
+GenericName=Prompt library
+Comment=Store, search and copy reusable prompts — Super+Ctrl+1–9 paste works even when closed
+Exec=prompt-vault
+Icon=prompt-vault
+Terminal=false
+Categories=Utility;Office;TextTools;
+StartupNotify=true
+StartupWMClass=prompt-vault
+Keywords=prompts;clipboard;ai;chatgpt;templates;shortcuts;vault;
+X-GNOME-UsesNotifications=false

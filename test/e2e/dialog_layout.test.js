@@ -42,11 +42,12 @@ describe("e2e: edit dialog content layout", () => {
     assert.ok(bad.actorHeightIfScaled > 200000, "Pango.SCALE misuse inflates actors");
   });
 
-  it("modern path gives empty/new prompts a tall editor (screen budget)", () => {
+  it("modern path gives empty/new prompts a modest editor (no cavern)", () => {
     const good = modernSync(0, 400);
-    assert.equal(good.viewportHeight, Core.DIALOG_CONTENT.maxViewport);
-    assert.ok(good.viewportHeight >= Core.DIALOG_CONTENT.minViewport);
-    assert.ok(good.entryHeight >= Core.DIALOG_CONTENT.minEntry);
+    assert.equal(good.viewportHeight, Core.DIALOG_CONTENT.emptyViewport);
+    assert.equal(good.entryHeight, good.viewportHeight);
+    assert.ok(good.viewportHeight <= 120);
+    assert.ok(good.viewportHeight < Core.DIALOG_CONTENT.maxViewport);
     assert.equal(good.needsScroll, false);
   });
 
@@ -114,6 +115,28 @@ describe("e2e: edit dialog content layout", () => {
       assert.equal(typed.viewportHeight, saved.viewportHeight);
       assert.ok(empty.innerWidth <= Core.DIALOG_CONTENT.maxDialogWidth);
       assert.ok(empty.textWidth < empty.innerWidth);
+    }
+  });
+
+  it("essential new-prompt journey: empty is modest; long scrolls; Save fits", () => {
+    for (const h of [768, 1080, 1600]) {
+      const layout = Core.responsiveDialogLayout(1920, h);
+      assert.equal(layout.saveFits, true);
+      const empty = Core.dialogContentMetrics(0, {
+        dialogWidth: layout.dialogWidth,
+        maxViewport: layout.maxViewport,
+        emptyViewport: layout.emptyViewport,
+        isEmpty: true,
+      });
+      assert.equal(empty.needsScroll, false);
+      assert.equal(empty.viewportHeight, layout.emptyViewport);
+      const long = Core.dialogContentMetrics(2800, {
+        dialogWidth: layout.dialogWidth,
+        maxViewport: layout.maxViewport,
+        text: "LINE\n".repeat(200),
+      });
+      assert.equal(long.needsScroll, true);
+      assert.ok(long.viewportHeight <= layout.maxViewport);
     }
   });
 });

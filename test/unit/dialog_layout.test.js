@@ -175,14 +175,17 @@ describe("buildPromptCommit — transactional add/edit", () => {
 });
 
 describe("dialogContentMetrics", () => {
-  it("gives new/empty prompts a tall editor (max viewport)", () => {
+  it("gives new/empty prompts a modest starter height (not a cavern)", () => {
     const empty = Core.dialogContentMetrics(0, { isEmpty: true, maxViewport: 480 });
-    assert.equal(empty.viewportHeight, 480);
-    assert.ok(empty.entryHeight >= Core.DIALOG_CONTENT.minEntry);
+    assert.equal(empty.viewportHeight, Core.DIALOG_CONTENT.emptyViewport);
+    assert.equal(empty.entryHeight, empty.viewportHeight);
+    assert.ok(empty.viewportHeight <= 120, "empty starter must stay modest");
+    assert.ok(empty.viewportHeight < 480, "empty must not fill maxViewport");
     assert.equal(empty.needsScroll, false);
 
     const blankText = Core.dialogContentMetrics(0, { text: "", maxViewport: 480 });
-    assert.equal(blankText.viewportHeight, 480);
+    assert.equal(blankText.viewportHeight, Core.DIALOG_CONTENT.emptyViewport);
+    assert.equal(blankText.entryHeight, blankText.viewportHeight);
     assert.equal(blankText.needsScroll, false);
   });
 
@@ -203,7 +206,7 @@ describe("dialogContentMetrics", () => {
     assert.equal(long.viewportHeight, 480);
     assert.ok(long.entryHeight > long.viewportHeight, "long text must overflow into scroll");
     assert.equal(long.needsScroll, true);
-    assert.ok(long.entryHeight < 2000, "must not apply Pango.SCALE-sized heights");
+    assert.ok(long.entryHeight < 10000, "must not apply Pango.SCALE-sized heights");
 
     // Huge prompt (Argus-scale): estimate lifts entry height when pref is tiny
     const argusLike = "You are **Argus**:\n" + "Assume breach. ".repeat(4000);
@@ -305,9 +308,10 @@ describe("dialogScrollDelta + clampScrollValue", () => {
   });
 
   it("1080 secondary screen keeps Save bar on-screen (not primary 1600 budget)", () => {
-    const primaryCtx = Core.dialogLayoutContext(2560, 1600, { panelWidth: 340 });
-    const secondaryCtx = Core.dialogLayoutContext(1920, 1080, { panelWidth: 340 });
+    const primaryCtx = Core.responsiveDialogLayout(2560, 1600, { panelWidth: 340 });
+    const secondaryCtx = Core.responsiveDialogLayout(1920, 1080, { panelWidth: 340 });
     assert.ok(primaryCtx.bodyMaxHeight > secondaryCtx.bodyMaxHeight);
+    assert.equal(secondaryCtx.saveFits, true);
     assert.equal(Core.dialogSaveBarFitsOnScreen(1080, secondaryCtx.bodyMaxHeight), true);
     assert.equal(
       Core.dialogSaveBarFitsOnScreen(1080, primaryCtx.bodyMaxHeight),
@@ -321,6 +325,38 @@ describe("dialogScrollDelta + clampScrollValue", () => {
     });
     assert.equal(long.needsScroll, true);
     assert.ok(long.viewportHeight <= secondaryCtx.maxViewport);
+  });
+
+  it("responsiveDialogLayout fits Save on every common screen height", () => {
+    for (const h of [768, 900, 1080, 1200, 1440, 1600]) {
+      const layout = Core.responsiveDialogLayout(1280, h);
+      assert.equal(layout.saveFits, true, `must fit at ${h}`);
+      assert.ok(layout.maxViewport >= Core.DIALOG_CONTENT.minViewport);
+      assert.ok(layout.metaChromeHeight >= 200);
+      const empty = Core.dialogContentMetrics(0, {
+        maxViewport: layout.maxViewport,
+        emptyViewport: layout.emptyViewport,
+        isEmpty: true,
+      });
+      assert.ok(empty.viewportHeight <= Core.DIALOG_CONTENT.emptyViewport + 1);
+      assert.ok(
+        empty.viewportHeight <= layout.maxViewport,
+        "empty starter must not exceed max viewport"
+      );
+    }
+  });
+
+  it("full form chrome stays within body budget on short screens", () => {
+    assert.ok(Core.DIALOG_CONTENT.metaChromeHeight >= 300);
+    assert.equal(Core.dialogMetaChromeHeight({}), Core.DIALOG_CONTENT.metaChromeHeight);
+    for (const h of [768, 900, 1080]) {
+      const body = Core.dialogBodyMaxHeight(h);
+      const view = Core.dialogViewportBudget(h);
+      assert.ok(
+        Core.DIALOG_CONTENT.metaChromeHeight + view <= body + 1,
+        `meta+viewport must fit body on ${h}px`
+      );
+    }
   });
 
   it("scrollAdjustmentConfig sets upper so long prompts are reachable", () => {

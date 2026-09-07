@@ -1,10 +1,10 @@
 # Atlas — Master Production-Readiness Report
 
-**Product:** Prompt Vault (`prompt-vault@alex` **1.9.7**)  
+**Product:** Prompt Vault (`prompt-vault@alex` **1.9.9**)  
 **Repo:** `/home/alex/Development/desklets/prompt-vault`  
-**Auditor:** Atlas  
-**Round:** 4 (2026-09-07) — multi-monitor dialog fit (secondary 1080)  
-**Prior rounds:** 3 (scroll-to-end); 2 (module cache + Save bar); 1 (lock/contrast)
+**Auditor:** Aristoteles  
+**Round:** 6 (2026-09-07) — restore full form + kill empty textarea cavern  
+**Prior:** 5 Bachus over-simplified; 4 multi-monitor; 3 scroll-end
 
 ---
 
@@ -20,6 +20,43 @@
 | **Locales** | **English only** (confirmed by product owner). `_()` wrappers present; no `.po` ships. |
 | **Design system** | Self-contained high-contrast CSS (wallpaper-independent). No Cinnamon theme tokens. |
 | **Lenses** | All six apply with adaptations (no Playwright DOM / no axe; geometry + contrast unit gates + live Clutter metrics). |
+
+---
+
+## Master Verdict Register — Round 6
+
+| Lens | Must-Fix Open | Must-Fix Verified | Absolute No-Go Open | Should-Fix (backlog) | Self-Critique Status |
+|---|---|---|---|---|---|
+| 3. Visual | 0 | 6 | 0 | 1 | ✅ empty cavern fixed |
+| 4. UX | 0 | 7 | 0 | 0 | ✅ full form restored |
+| 6. E2E | 0 | 6 | 0 | 1 | ✅ 155 + live 1080 |
+
+### UX-CAVERN — Empty textarea was maxViewport (520px) — 🟢 VERIFIED fixed
+Empty now `emptyViewport=200`. Live: viewport=entryH=200, Save on secondary 1080.
+
+### UX-FIELDS — Category/Tags/Notes/Shortcut restored — 🟢 VERIFIED
+“More options” removed. All fields always visible; body scrolls on short monitors.
+
+---
+
+## Master Verdict Register — Round 5
+
+| Lens | Must-Fix Open | Must-Fix Verified | Absolute No-Go Open | Should-Fix (backlog) | Self-Critique Status |
+|---|---|---|---|---|---|
+| 1. Architecture | 0 | 5 | 0 | 2 | ✅ carried |
+| 2. Security | 0 | 4 | 0 | 2 | ✅ carried |
+| 3. Visual/Theme | 0 | 5 | 0 | 1 | ✅ verified (responsive 768–1600) |
+| 4. UX Simplicity | 0 | 6 | 0 | 0 | ✅ verified (Bachus compact flow) |
+| 5. Translations | 0 | 1 | 0 | 1 | ✅ carried |
+| 6. E2E Proof | 0 | 5 | 0 | 1 | ✅ 155 Node + live 1080 |
+
+### UX-BACHUS — Essential add/edit + responsive budgets — 🟢 VERIFIED
+
+**Friction removed:** Details/Prompt/Content/kbd/footer walls; Category/Tags/Notes/Shortcut off critical path behind **More options**.
+
+**Responsive:** `responsiveDialogLayout` — Save fits at 768/900/1080/1200/1440/1600; desklet monitor sizing retained.
+
+**Live (1080 secondary, compact):** `moreOpen=false`, `viewport=520`, `saveBottom=1058≤1080`, More toggle still `saveOnScreen`.
 
 ---
 

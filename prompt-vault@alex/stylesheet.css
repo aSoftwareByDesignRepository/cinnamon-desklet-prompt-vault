@@ -15,9 +15,9 @@
 
 /* ---- Root surface ------------------------------------------------------- */
 .prompt-vault-root {
-  padding: 16px;
-  spacing: 12px;
-  border-radius: 16px;
+  padding: 14px;
+  spacing: 10px;
+  border-radius: 14px;
   background-color: rgba(24, 26, 33, 0.98);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: #f4f5f7;
@@ -26,21 +26,21 @@
 
 /* ---- Header ------------------------------------------------------------- */
 .prompt-vault-header {
-  spacing: 8px;
-  padding-bottom: 10px;
+  spacing: 6px;
+  padding-bottom: 8px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.10);
 }
 
 .prompt-vault-title {
   font-weight: bold;
-  font-size: 1.28em;
+  font-size: 1.22em;
   color: #ffffff;
 }
 
 .prompt-vault-howto {
-  font-size: 0.92em;
-  color: #d4d8e0;
-  padding: 0 2px 4px 2px;
+  font-size: 0.88em;
+  color: #c5cad4;
+  padding: 0 2px 2px 2px;
 }
 
 .prompt-vault-count-badge {
@@ -79,13 +79,13 @@
 }
 
 .prompt-vault-chip {
-  font-size: 0.88em;
-  padding: 10px 14px;
-  border-radius: 13px;
-  color: #e7e9ee;
-  background-color: rgba(255, 255, 255, 0.10);
-  border: 2px solid transparent;
-  min-height: 44px;
+  font-size: 0.85em;
+  padding: 6px 10px;
+  border-radius: 11px;
+  color: #f4f5f7;
+  background-color: rgba(255, 255, 255, 0.14);
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  min-height: 36px;
 }
 
 .prompt-vault-chip-more {
@@ -288,13 +288,13 @@
 }
 
 .prompt-vault-toolbar-btn {
-  padding: 10px 12px;
-  min-height: 44px;
+  padding: 8px 10px;
+  min-height: 40px;
   border-radius: 10px;
   background-color: rgba(255, 255, 255, 0.09);
   border: 2px solid rgba(255, 255, 255, 0.14);
   color: #eef0f4;
-  font-size: 0.9em;
+  font-size: 0.88em;
 }
 
 .prompt-vault-toolbar-btn-inner {
@@ -358,14 +358,15 @@
 }
 
 .prompt-vault-slot-chip {
-  min-width: 2.4em;
-  padding: 6px 10px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
   border-radius: 10px;
-  font-size: 0.9em;
+  font-size: 1em;
   font-weight: bold;
-  color: #eef0f4;
-  background-color: rgba(255, 255, 255, 0.08);
-  border: 2px solid rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.18);
+  border: 2px solid rgba(255, 255, 255, 0.32);
 }
 
 .prompt-vault-slot-chip:hover {
@@ -469,13 +470,39 @@
 }
 
 .prompt-vault-field {
-  spacing: 4px;
-  padding-bottom: 2px;
+  spacing: 3px;
+  padding-bottom: 4px;
 }
 
 .prompt-vault-field-label {
-  font-size: 0.85em;
-  color: #cdd1da;
+  font-size: 0.82em;
+  font-weight: bold;
+  color: #c6d8ff;
+}
+
+.prompt-vault-section-title {
+  font-weight: bold;
+  font-size: 0.9em;
+  color: #c6d8ff;
+  padding: 6px 0 2px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.prompt-vault-dialog-body {
+  spacing: 6px;
+  padding: 2px 4px 6px 2px;
+}
+
+.prompt-vault-dialog-title {
+  font-weight: bold;
+  font-size: 1.28em;
+  color: #ffffff;
+  padding: 0 0 4px 0;
+}
+
+.prompt-vault-prompt-label-row {
+  spacing: 8px;
+  padding-top: 4px;
 }
 
 .prompt-vault-charcount {
@@ -484,19 +511,59 @@
 }
 
 .prompt-vault-input {
-  padding: 8px 11px;
-  border-radius: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
   background-color: rgba(255, 255, 255, 0.08);
   border: 2px solid rgba(255, 255, 255, 0.18);
   color: #f4f5f7;
   caret-color: #7fb0ff;
-  min-height: 20px;
+  min-height: 44px;
   min-width: 200px;
 }
 
 .prompt-vault-input:focus {
   border: 2px solid #7fb0ff;
   background-color: rgba(127, 176, 255, 0.16);
+}
+
+.prompt-vault-more-btn {
+  padding: 12px 16px;
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 0.95em;
+  font-weight: bold;
+  color: #eef0f4;
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  margin-top: 6px;
+}
+
+.prompt-vault-more-btn:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.prompt-vault-more-btn:focus {
+  border: 2px solid #7fb0ff;
+  background-color: rgba(127, 176, 255, 0.16);
+}
+
+.prompt-vault-more-box {
+  spacing: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+  margin-top: 4px;
+}
+
+.prompt-vault-prompt-label-row {
+  spacing: 8px;
+  padding-top: 6px;
+}
+
+.prompt-vault-dialog-title {
+  font-weight: bold;
+  font-size: 1.35em;
+  color: #ffffff;
+  padding: 2px 0 8px 0;
 }
 
 .prompt-vault-section-title {
@@ -521,11 +588,6 @@
 .prompt-vault-edit-meta .prompt-vault-section-title {
   border-top: none;
   padding-top: 0;
-}
-
-.prompt-vault-textarea {
-  min-height: 120px;
-  padding: 10px 11px;
 }
 
 .prompt-vault-edit-scroll {
@@ -573,13 +635,6 @@
   padding: 2px 4px 8px 2px;
 }
 
-.prompt-vault-dialog-title {
-  font-weight: bold;
-  font-size: 1.2em;
-  color: #ffffff;
-  padding-bottom: 2px;
-}
-
 .prompt-vault-dialog-slot-title {
   padding-top: 8px;
 }
@@ -601,17 +656,26 @@
 }
 
 .prompt-vault-dialog-slot-chip {
-  min-width: 0;
-  min-height: 36px;
-  padding: 6px 8px;
-  font-size: 0.88em;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 1em;
+  color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.18);
+  border: 2px solid rgba(255, 255, 255, 0.35);
 }
 
 .prompt-vault-dialog-scroll {
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.15);
   background-color: rgba(0, 0, 0, 0.15);
-  padding: 4px;
+  padding: 6px;
+}
+
+.prompt-vault-edit-dialog .prompt-vault-textarea {
+  /* NEVER set a large min-height — it creates an unwritable dead band above ClutterText. */
+  min-height: 0;
+  padding: 8px 10px;
 }
 
 .prompt-vault-dialog-footer-hint {

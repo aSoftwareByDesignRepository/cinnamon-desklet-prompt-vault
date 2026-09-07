@@ -56,33 +56,77 @@ var PANEL = {
  * budgeted from whatever remains after metaChromeHeight.
  */
 var DIALOG_CONTENT = {
-  minViewport: 160,
-  /** Cap for the content textarea viewport (not the whole dialog). */
-  maxViewport: 420,
-  minEntry: 100,
-  pad: 24,
+  minViewport: 140,
+  /** Cap for the content textarea viewport when text is long. */
+  maxViewport: 360,
+  /**
+   * Empty / nearly-empty prompts: comfortable starter height — NOT maxViewport.
+   * Using maxViewport here created a huge unwritable cavern above the caret.
+   */
+  emptyViewport: 100,
+  minEntry: 88,
+  pad: 16,
   /** Horizontal chrome inside the content scroll (padding + border). */
   textChromeX: 34,
   minTextWidth: 180,
-  minDialogWidth: 420,
+  minDialogWidth: 400,
   maxDialogWidth: 680,
-  /** Title + 4 fields + shortcut block + labels/hints (inside body scroll). */
-  metaChromeHeight: 360,
+  /**
+   * Full form chrome: title + title/category/tags/notes + shortcut block + prompt label.
+   * Body ScrollView scrolls meta when the host monitor is short; Save stays fixed.
+   */
+  metaChromeHeight: 340,
+  metaChromeEssential: 340,
+  metaChromeExpanded: 340,
   /** ModalDialog button row (Cancel / Save) — must never scroll away. */
   buttonBarHeight: 72,
   /** Stage margins + dialog padding around the modal. */
-  dialogMargin: 56,
-  /** Always-visible hint between body scroll and Cancel/Save. */
-  footerHintHeight: 28,
-  /** Minimum body scroll viewport so tiny screens still show something usable. */
-  minBodyHeight: 240,
-  /**
-   * Legacy alias used by older call sites / tests: approximate chrome that
-   * used to sit *outside* a lone content scroll (meta + buttons + margins).
-   * Prefer metaChromeHeight + buttonBarHeight + dialogMargin for new math.
-   */
-  dialogChromeHeight: 360 + 72 + 56,
+  dialogMargin: 48,
+  footerHintHeight: 0,
+  minBodyHeight: 220,
+  dialogChromeHeight: 340 + 72 + 48,
 };
+
+/**
+ * Meta chrome height for the dialog form (all fields visible).
+ * @param {object} [opts]
+ * @returns {number}
+ */
+function dialogMetaChromeHeight(opts) {
+  opts = opts || {};
+  var meta = Number(opts.metaChromeHeight);
+  if (!Number.isFinite(meta)) meta = DIALOG_CONTENT.metaChromeHeight;
+  return Math.max(120, Math.floor(meta));
+}
+
+/**
+ * Full responsive dialog budget for any host monitor size.
+ * Guarantees body + buttons fit on screenHeight when using returned bodyMaxHeight.
+ *
+ * @param {number} screenWidthPx
+ * @param {number} screenHeightPx
+ * @param {object} [opts]
+ */
+function responsiveDialogLayout(screenWidthPx, screenHeightPx, opts) {
+  opts = opts || {};
+  var meta = dialogMetaChromeHeight(opts);
+  var merged = Object.assign({}, opts, { metaChromeHeight: meta });
+  var ctx = dialogLayoutContext(screenWidthPx, screenHeightPx, merged);
+  var saveFits = dialogSaveBarFitsOnScreen(screenHeightPx, ctx.bodyMaxHeight, merged);
+  return {
+    dialogWidth: ctx.dialogWidth,
+    maxViewport: ctx.maxViewport,
+    minViewport: ctx.minViewport,
+    bodyMaxHeight: ctx.bodyMaxHeight,
+    metaChromeHeight: meta,
+    emptyViewport: DIALOG_CONTENT.emptyViewport,
+    moreOptionsOpen: false,
+    compact: false,
+    saveFits: saveFits,
+    screenHeight: ctx.screenHeight,
+    screenWidth: ctx.screenWidth,
+  };
+}
 
 var TEMPLATE_RE_SOURCE = "\\{\\{\\s*([^{}]+?)\\s*\\}\\}";
 
@@ -470,8 +514,9 @@ function mergeUsageFromDisk(memory, disk) {
 }
 
 /**
- * Shared lock policy for desklet (GJS mkdir) and CLI (Python mkdir).
- * Wait this long for the peer; steal only when the lockdir is clearly stale.
+ * Shared lock policy for desklet (GJS mkdir) and CLI/app (Python mkdir).
+ * Wait this long for the peer; reclaim only when owner PID is dead, or when a
+ * legacy empty lockdir is clearly stale (crash before owner files existed).
  */
 var LOCK = {
   waitSeconds: 5,
@@ -700,9 +745,8 @@ function dialogLayoutContext(screenWidthPx, screenHeightPx, opts) {
 
 /**
  * Dialog content textarea metrics.
- * Empty/new prompts get a tall editor (max viewport). Short prompts shrink-wrap.
- * Long prompts grow the entry to full text height; only the viewport caps so
- * ScrollView scrolls — never clip entryHeight to the viewport.
+ * Empty prompts get a modest starter height (emptyViewport) — never a maxViewport cavern.
+ * Short prompts shrink-wrap. Long prompts grow entry to full text; viewport caps for scroll.
  *
  * CRITICAL: never couple this to desklet list_height, and never feed Pango.SCALE
  * into ClutterActor.set_size (pixels only).
@@ -718,16 +762,19 @@ function dialogContentMetrics(preferredTextHeightPx, opts) {
   var minEntry = Number(opts.minEntry);
   var pad = Number(opts.pad);
   var dialogW = Number(opts.dialogWidth);
+  var emptyView = Number(opts.emptyViewport);
   if (!Number.isFinite(minView)) minView = DIALOG_CONTENT.minViewport;
   if (!Number.isFinite(maxView)) maxView = DIALOG_CONTENT.maxViewport;
   if (!Number.isFinite(minEntry)) minEntry = DIALOG_CONTENT.minEntry;
   if (!Number.isFinite(pad)) pad = DIALOG_CONTENT.pad;
   if (!Number.isFinite(dialogW)) dialogW = DIALOG_CONTENT.minDialogWidth;
+  if (!Number.isFinite(emptyView)) emptyView = DIALOG_CONTENT.emptyViewport;
 
   minView = Math.max(80, Math.floor(minView));
   maxView = Math.max(minView, Math.floor(maxView));
   minEntry = Math.max(40, Math.floor(minEntry));
   pad = Math.max(0, Math.floor(pad));
+  emptyView = Math.max(minEntry, Math.min(maxView, Math.floor(emptyView)));
 
   var innerWidth = Math.max(
     DIALOG_CONTENT.minDialogWidth,
@@ -739,10 +786,12 @@ function dialogContentMetrics(preferredTextHeightPx, opts) {
   var isEmpty = opts.isEmpty === true || text.length === 0;
 
   if (isEmpty) {
-    var emptyEntry = Math.max(minEntry, maxView - 8);
+    // Match viewport to entry starter height — a taller ScrollView around a
+    // short ClutterText looks like a huge unwritable textarea.
+    var starter = Math.max(minEntry, Math.min(emptyView, maxView));
     return {
-      viewportHeight: maxView,
-      entryHeight: emptyEntry,
+      viewportHeight: starter,
+      entryHeight: starter,
       textWidth: textWidth,
       innerWidth: innerWidth,
       needsScroll: false,
@@ -1238,6 +1287,8 @@ var PvCore = {
   dialogViewportBudget: dialogViewportBudget,
   dialogBodyMaxHeight: dialogBodyMaxHeight,
   dialogSaveBarFitsOnScreen: dialogSaveBarFitsOnScreen,
+  dialogMetaChromeHeight: dialogMetaChromeHeight,
+  responsiveDialogLayout: responsiveDialogLayout,
   monitorForPoint: monitorForPoint,
   dialogLayoutContext: dialogLayoutContext,
   dialogContentMetrics: dialogContentMetrics,
@@ -1270,4 +1321,4 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = PvCore;
 }
 /* Stryker restore all */
-/* pv-cache-bust: 1.9.7-monitor */
+/* pv-cache-bust: 1.10.0-hug-entry */

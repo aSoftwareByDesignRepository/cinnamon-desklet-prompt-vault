@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Copyright (C) 2026 Alexander Mäule <alex@software-by-design.de>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Launch the Prompt Vault standalone application (WebKit UI).
+set -euo pipefail
+SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
+ROOT="$(cd "$(dirname "${SCRIPT}")/.." && pwd)"
+export PROMPT_VAULT_DATA_DIR="${PROMPT_VAULT_DATA_DIR:-${HOME}/.local/share/prompt-vault@alex}"
+exec python3 "${ROOT}/app/prompt_vault_webkit.py" "$@"

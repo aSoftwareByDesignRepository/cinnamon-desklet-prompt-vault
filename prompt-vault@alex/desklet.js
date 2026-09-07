@@ -243,9 +243,13 @@ class PromptEditDialog {
     this._existing = existing || null;
     // Dialog width follows desklet width but stays in a readable range.
     // Content viewport is NOT tied to list_height (that caused a huge empty textarea).
-    const seedCtx = PvCore.dialogLayoutContext(1920, 1080, {
-      panelWidth: Number(desklet.panel_width) || 0,
-    });
+    const seedCtx = PvCore.responsiveDialogLayout
+      ? PvCore.responsiveDialogLayout(1920, 1080, {
+          panelWidth: Number(desklet.panel_width) || 0,
+        })
+      : PvCore.dialogLayoutContext(1920, 1080, {
+          panelWidth: Number(desklet.panel_width) || 0,
+        });
     const seed = PvCore.dialogContentMetrics(0, {
       dialogWidth: seedCtx.dialogWidth,
       maxViewport: seedCtx.maxViewport,
@@ -253,6 +257,7 @@ class PromptEditDialog {
     });
     this._innerW = seed.innerWidth;
     this._viewportH = seed.viewportHeight;
+    this._moreOpen = false;
 
     this._dialog = new ModalDialog.ModalDialog({ styleClass: "prompt-vault-edit-dialog" });
     this._alive = true;
@@ -268,8 +273,7 @@ class PromptEditDialog {
     const layout = this._dialog.contentLayout;
     layout.style = `width: ${this._innerW + 48}px;`;
 
-    // Body scroll: every field lives here. Cancel/Save stay on ModalDialog's
-    // buttonLayout below contentLayout — they must never scroll off-screen.
+    // Body scroll: all fields here. Cancel/Save stay on ModalDialog buttonLayout.
     this._bodyScroll = new St.ScrollView({
       style_class: "prompt-vault-dialog-body-scroll",
       clip_to_allocation: true,
@@ -294,13 +298,6 @@ class PromptEditDialog {
       })
     );
 
-    add(
-      new St.Label({
-        text: _("Details"),
-        style_class: "prompt-vault-section-title",
-      })
-    );
-
     const mkField = (labelText, hintText) => {
       const box = new St.BoxLayout({ vertical: true, style_class: "prompt-vault-field" });
       box.add(new St.Label({ text: labelText, style_class: "prompt-vault-field-label" }), {
@@ -321,28 +318,16 @@ class PromptEditDialog {
       return entry;
     };
 
-    this._titleEntry = mkField(_("Title") + " *", _("Short name for this prompt"));
-    this._categoryEntry = mkField(_("Category"), _("e.g. Writing, Dev workflow"));
+    this._titleEntry = mkField(_("Title"), _("Short name"));
+    this._categoryEntry = mkField(_("Category"), _("e.g. Writing, Dev"));
     this._tagsEntry = mkField(_("Tags"), _("Comma-separated"));
     this._notesEntry = mkField(_("Notes"), _("Optional — not copied"));
 
     add(
       new St.Label({
-        text: _("Shortcut (optional)"),
+        text: _("Shortcut"),
         style_class: "prompt-vault-section-title prompt-vault-dialog-slot-title",
       })
-    );
-
-    const slotHint = new St.Label({
-      text: _("Pick None or 1–9. After installing Shortcuts, Super+Ctrl+number pastes this prompt."),
-      style_class: "prompt-vault-hint prompt-vault-dialog-slot-hint",
-    });
-    slotHint.clutter_text.line_wrap = true;
-    add(slotHint);
-    new Tooltips.Tooltip(
-      slotHint,
-      HOTKEY_COMBO_LABEL +
-        "1–9 pastes into the focused field. Also copies to the clipboard. Raw text (no {{placeholder}} fill)."
     );
 
     this._selectedSlot = 0;
@@ -354,16 +339,25 @@ class PromptEditDialog {
         style_class: "prompt-vault-slot-chip prompt-vault-dialog-slot-chip",
       });
       chip._pvSlotValue = value;
+      try {
+        chip.set_style(
+            "min-width: 44px; min-height: 44px; padding: 8px 12px; " +
+              "color: #ffffff; background-color: #2a303c; " +
+              "border: 2px solid #8b93a7; border-radius: 10px; font-weight: bold;"
+          );
+      } catch (eStyle) {
+        /* ignore */
+      }
       const tip =
         value === 0
-          ? _("No global shortcut for this prompt")
-          : _("Slot") + " " + value + " — " + HOTKEY_COMBO_LABEL + value;
+          ? _("No global shortcut")
+          : HOTKEY_COMBO_LABEL + value;
       new Tooltips.Tooltip(chip, tip);
       chip.connect("clicked", () => {
         this._selectedSlot = value;
         this._updateSlotChips();
       });
-      parent.add(chip, { expand: true, x_fill: true });
+      parent.add(chip, { expand: false, x_fill: false, y_fill: false });
       this._slotChips.push(chip);
       return chip;
     };
@@ -382,24 +376,20 @@ class PromptEditDialog {
     mkSlotChip(slotRowA, _("None"), 0);
     for (let s = 1; s <= 5; s++) mkSlotChip(slotRowA, String(s), s);
     for (let s = 6; s <= 9; s++) mkSlotChip(slotRowB, String(s), s);
-    slotGrid.add(slotRowA, { x_fill: true });
-    slotGrid.add(slotRowB, { x_fill: true });
+    slotGrid.add(slotRowA, { x_fill: false });
+    slotGrid.add(slotRowB, { x_fill: false });
     add(slotGrid);
 
-    add(
-      new St.Label({
-        text: _("Prompt text"),
-        style_class: "prompt-vault-section-title",
-      })
-    );
-
-    const labelRow = new St.BoxLayout({ vertical: false });
+    const labelRow = new St.BoxLayout({
+      vertical: false,
+      style_class: "prompt-vault-prompt-label-row",
+    });
     labelRow.add(
-      new St.Label({ text: _("Content") + " *", style_class: "prompt-vault-field-label" }),
+      new St.Label({ text: _("Prompt"), style_class: "prompt-vault-section-title" }),
       { expand: true, x_fill: true }
     );
     this._charCount = new St.Label({ text: "", style_class: "prompt-vault-charcount" });
-    labelRow.add(this._charCount, { expand: false });
+    labelRow.add(this._charCount, { expand: false, y_align: St.Align.END });
     add(labelRow);
 
     this._scroll = new St.ScrollView({
@@ -424,7 +414,7 @@ class PromptEditDialog {
     this._contentEntry = new St.Entry({
       style_class: "prompt-vault-input prompt-vault-textarea",
       can_focus: true,
-      hint_text: _("Type your prompt here — scroll inside this box for long text"),
+      hint_text: _("Write the prompt here"),
       clip_to_allocation: false,
     });
     _configureMultilineEntry(this._contentEntry);
@@ -448,21 +438,10 @@ class PromptEditDialog {
     this._errorLabel.hide();
     add(this._errorLabel);
 
-    add(
-      new St.Label({
-        text: _("Tab between fields · Ctrl+Enter to save · Esc to cancel"),
-        style_class: "prompt-vault-kbd-hint",
-      })
-    );
-
-    // Always-visible footer note (outside the body scroll) so users know Save is below.
-    layout.add(
-      new St.Label({
-        text: _("Cancel and Save stay at the bottom — scroll the form if you need to."),
-        style_class: "prompt-vault-dialog-footer-hint",
-      }),
-      { x_fill: true }
-    );
+    // No More-options hiding — all fields stay visible; body scrolls on short screens.
+    this._moreOpen = false;
+    this._moreBtn = null;
+    this._moreBox = null;
 
     const entries = [
       this._titleEntry,
@@ -521,6 +500,18 @@ class PromptEditDialog {
     });
   }
 
+  _shouldAutoOpenMore(_ex) {
+    return false;
+  }
+
+  _toggleMoreOptions() {
+    /* removed — fields always visible */
+  }
+
+  _setMoreOptionsOpen(_open) {
+    this._moreOpen = false;
+  }
+
   _scheduleContentLayoutSync() {
     const run = () => {
       if (!this._alive || !this._contentEntry) return GLib.SOURCE_REMOVE;
@@ -535,8 +526,29 @@ class PromptEditDialog {
   _updateSlotChips() {
     for (const chip of this._slotChips || []) {
       const active = chip._pvSlotValue === this._selectedSlot;
-      if (active) chip.add_style_class_name("prompt-vault-slot-chip-active");
-      else chip.remove_style_class_name("prompt-vault-slot-chip-active");
+      if (active) {
+        chip.add_style_class_name("prompt-vault-slot-chip-active");
+        try {
+          chip.set_style(
+            "min-width: 44px; min-height: 44px; padding: 8px 12px; " +
+              "color: #ffffff; background-color: #2f62c4; " +
+              "border: 2px solid #2f62c4; border-radius: 10px; font-weight: bold;"
+          );
+        } catch (eA) {
+          /* ignore */
+        }
+      } else {
+        chip.remove_style_class_name("prompt-vault-slot-chip-active");
+        try {
+          chip.set_style(
+            "min-width: 44px; min-height: 44px; padding: 8px 12px; " +
+              "color: #ffffff; background-color: #2a303c; " +
+              "border: 2px solid #8b93a7; border-radius: 10px; font-weight: bold;"
+          );
+        } catch (eI) {
+          /* ignore */
+        }
+      }
     }
   }
 
@@ -870,11 +882,16 @@ class PromptEditDialog {
     } catch (e) {
       /* ignore */
     }
-    const ctx = PvCore.dialogLayoutContext(screenW, screenH, {
-      panelWidth: Number(this._desklet.panel_width) || 0,
-    });
+    const ctx = PvCore.responsiveDialogLayout
+      ? PvCore.responsiveDialogLayout(screenW, screenH, {
+          panelWidth: Number(this._desklet.panel_width) || 0,
+        })
+      : PvCore.dialogLayoutContext(screenW, screenH, {
+          panelWidth: Number(this._desklet.panel_width) || 0,
+        });
     this._innerW = ctx.dialogWidth;
     this._bodyMaxH = ctx.bodyMaxHeight;
+    this._emptyViewport = ctx.emptyViewport || PvCore.DIALOG_CONTENT.emptyViewport;
     try {
       this._dialog.contentLayout.style = `width: ${this._innerW + 48}px;`;
     } catch (e2) {
@@ -904,6 +921,8 @@ class PromptEditDialog {
         dialogWidth: this._innerW,
         maxViewport: ctx.maxViewport,
         minViewport: ctx.minViewport,
+        emptyViewport: this._emptyViewport || ctx.emptyViewport,
+        isEmpty: true,
       });
       try {
         ct.set_height(-1);
@@ -950,6 +969,7 @@ class PromptEditDialog {
         dialogWidth: this._innerW,
         maxViewport: ctx.maxViewport,
         minViewport: ctx.minViewport,
+        emptyViewport: this._emptyViewport || ctx.emptyViewport,
         text: text,
         isEmpty: text.length === 0,
       });
@@ -961,21 +981,42 @@ class PromptEditDialog {
         this._enableBodyScrollContentFallback(m.entryHeight);
       } else {
         this._contentBodyFallback = false;
-        this._scroll.style =
-          `height: ${m.viewportHeight}px; max-height: ${m.viewportHeight}px; min-height: ${m.viewportHeight}px;`;
+        // No fake tall textarea: hug the natural entry height and drop scroll
+        // chrome so the field looks/works like Title/Category (fully writable).
         try {
-          this._scroll.set_height(m.viewportHeight);
+          this._contentEntry.set_height(-1);
+        } catch (eEnt0) {
+          /* ignore */
+        }
+        try {
+          this._scrollInner.set_height(-1);
+        } catch (eIn0) {
+          /* ignore */
+        }
+        let natH = 0;
+        try {
+          const [, pref] = this._contentEntry.get_preferred_height(m.innerWidth || -1);
+          natH = Number(pref) || 0;
+        } catch (ePref) {
+          /* ignore */
+        }
+        if (natH < 1) natH = Number(this._contentEntry.height) || PvCore.DIALOG_CONTENT.minEntry;
+        // Hug natural text height — do not force minEntry here (that recreates a dead band).
+        const scrollH = Math.max(
+          36,
+          Math.min(natH, Number(ctx.maxViewport) || natH)
+        );
+        this._viewportH = scrollH;
+        this._scroll.style =
+          `height: ${scrollH}px; max-height: ${scrollH}px; min-height: ${scrollH}px; ` +
+          `border: none; background-color: transparent; padding: 0;`;
+        try {
+          this._scroll.set_height(scrollH);
         } catch (eH) {
           /* ignore */
         }
         this._scrollInner.style =
-          `width: ${m.innerWidth}px; min-width: ${m.innerWidth}px; min-height: ${m.entryHeight}px; height: ${m.entryHeight}px;`;
-        try {
-          this._scrollInner.set_height(m.entryHeight);
-        } catch (eInner) {
-          /* ignore */
-        }
-        this._contentEntry.set_height(m.entryHeight);
+          `width: ${m.innerWidth}px; min-width: ${m.innerWidth}px;`;
         try {
           this._scroll.set_policy(St.PolicyType.NEVER, St.PolicyType.NEVER);
         } catch (e3) {
@@ -1560,6 +1601,130 @@ class PromptVaultDesklet extends Desklet.Desklet {
     }
   }
 
+  _lockOwnerPid() {
+    try {
+      if (typeof GLib.get_pid === "function") {
+        return Number(GLib.get_pid());
+      }
+    } catch (e) {
+      /* fall through */
+    }
+    try {
+      const [, bytes] = GLib.file_get_contents("/proc/self/stat");
+      return Number(String(_decode(bytes)).split(" ")[0]) || 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  _pidIsAlive(pid) {
+    const n = Number(pid);
+    if (!Number.isFinite(n) || n <= 0) return false;
+    try {
+      return Gio.File.new_for_path("/proc/" + String(n)).query_exists(null);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  _writeLockOwner(dir, token) {
+    const path = GLib.build_filenamev([dir, "owner"]);
+    const pid = this._lockOwnerPid();
+    const body =
+      "prompt-vault-lock 1\npid=" + pid + "\ntoken=" + token + "\n";
+    const file = Gio.File.new_for_path(path);
+    file.replace_contents(body, null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+  }
+
+  _readLockOwner(dir) {
+    const path = GLib.build_filenamev([dir, "owner"]);
+    const file = Gio.File.new_for_path(path);
+    if (!file.query_exists(null)) return { pid: null, token: null };
+    try {
+      const [, bytes] = file.load_contents(null);
+      const text = _decode(bytes);
+      let pid = null;
+      let token = null;
+      String(text)
+        .split("\n")
+        .forEach((line) => {
+          if (line.indexOf("pid=") === 0) {
+            const n = Number(line.slice(4).trim());
+            pid = Number.isFinite(n) ? n : null;
+          } else if (line.indexOf("token=") === 0) {
+            token = line.slice(6).trim() || null;
+          }
+        });
+      return { pid, token };
+    } catch (e) {
+      return { pid: null, token: null };
+    }
+  }
+
+  _newLockToken() {
+    return (
+      String(this._lockOwnerPid()) +
+      "-" +
+      String(GLib.random_int_range(100000, 999999)) +
+      "-" +
+      String(GLib.get_monotonic_time())
+    );
+  }
+
+  _tryStealDataLock(file, dir, staleSec) {
+    const owner = this._readLockOwner(dir);
+    if (owner.pid !== null && this._pidIsAlive(owner.pid)) {
+      return false;
+    }
+    let age = NaN;
+    try {
+      const info = file.query_info("time::modified", Gio.FileQueryInfoFlags.NONE, null);
+      const mtime = info.get_attribute_uint64("time::modified");
+      age = Math.floor(Date.now() / 1000) - Number(mtime);
+    } catch (e) {
+      age = NaN;
+    }
+    // Dead owner → reclaim. Legacy empty lockdir → age-based only.
+    if (owner.pid === null) {
+      const steal =
+        typeof PvCore.shouldStealStaleLock === "function"
+          ? PvCore.shouldStealStaleLock(age, staleSec)
+          : age > staleSec;
+      if (!steal) return false;
+    }
+    try {
+      this._rmTree(dir);
+    } catch (e) {
+      return false;
+    }
+    return !file.query_exists(null);
+  }
+
+  _rmTree(dirPath) {
+    const file = Gio.File.new_for_path(dirPath);
+    if (!file.query_exists(null)) return;
+    const enumerator = file.enumerate_children(
+      "standard::name,standard::type",
+      Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+      null
+    );
+    let info;
+    while ((info = enumerator.next_file(null)) !== null) {
+      const child = file.get_child(info.get_name());
+      if (info.get_file_type() === Gio.FileType.DIRECTORY) {
+        this._rmTree(child.get_path());
+      } else {
+        try {
+          child.delete(null);
+        } catch (e) {
+          /* busy */
+        }
+      }
+    }
+    enumerator.close(null);
+    file.delete(null);
+  }
+
   _acquireDataLock() {
     const dir = GLib.build_filenamev([this._getDataDir(), "prompts.json.lockdir"]);
     const file = Gio.File.new_for_path(dir);
@@ -1572,39 +1737,35 @@ class PromptVaultDesklet extends Desklet.Desklet {
         ? Number(PvCore.LOCK.staleSeconds)
         : 10;
     const deadline = GLib.get_monotonic_time() + waitSec * 1000 * 1000;
+    const token = this._newLockToken();
     while (GLib.get_monotonic_time() < deadline) {
       try {
         file.make_directory(null);
-        return dir;
+        try {
+          this._writeLockOwner(dir, token);
+          return { dir, token };
+        } catch (e) {
+          try {
+            this._rmTree(dir);
+          } catch (e2) {
+            /* ignore */
+          }
+          throw e;
+        }
       } catch (e) {
         GLib.usleep(25000);
       }
     }
-    // Match CLI: steal only a clearly stale lockdir left by a crashed peer.
+    // Reclaim only when owner PID is dead, or legacy lockdir is clearly stale.
     try {
-      if (file.query_exists(null)) {
-        const info = file.query_info("time::modified", Gio.FileQueryInfoFlags.NONE, null);
-        const mtime = info.get_attribute_uint64("time::modified");
-        const age = Math.floor(Date.now() / 1000) - Number(mtime);
-        const steal =
-          typeof PvCore.shouldStealStaleLock === "function"
-            ? PvCore.shouldStealStaleLock(age, staleSec)
-            : age > staleSec;
-        if (steal) {
-          try {
-            file.delete(null);
-          } catch (e) {
-            /* busy */
-          }
-          try {
-            file.make_directory(null);
-            global.logWarning(
-              "[Prompt Vault] Removed stale data lock (age " + age + "s) and acquired a new one"
-            );
-            return dir;
-          } catch (e) {
-            /* peer re-acquired */
-          }
+      if (file.query_exists(null) && this._tryStealDataLock(file, dir, staleSec)) {
+        try {
+          file.make_directory(null);
+          this._writeLockOwner(dir, token);
+          global.logWarning("[Prompt Vault] Reclaimed stale/dead data lock");
+          return { dir, token };
+        } catch (e) {
+          /* peer re-acquired */
         }
       }
     } catch (e) {
@@ -1613,21 +1774,42 @@ class PromptVaultDesklet extends Desklet.Desklet {
     return null;
   }
 
-  _releaseDataLock(dir) {
-    if (!dir) return;
+  _releaseDataLock(lock) {
+    if (!lock || !lock.dir) return;
+    const dir = lock.dir;
+    const token = lock.token;
+    const owner = this._readLockOwner(dir);
+    if (owner.token !== null && token && owner.token !== token) {
+      return; // peer stole — never delete their lock
+    }
+    const releasing = dir + ".release." + String(token || "x").slice(0, 12);
     try {
-      Gio.File.new_for_path(dir).delete(null);
+      Gio.File.new_for_path(dir).move(
+        Gio.File.new_for_path(releasing),
+        Gio.FileCopyFlags.NONE,
+        null,
+        null
+      );
+      this._rmTree(releasing);
     } catch (e) {
-      /* already gone */
+      try {
+        // Fallback: only delete if token still matches
+        const again = this._readLockOwner(dir);
+        if (!token || again.token === token || again.token === null) {
+          this._rmTree(dir);
+        }
+      } catch (e2) {
+        /* already gone */
+      }
     }
   }
 
   _saveData({ backup = false } = {}) {
-    const lockDir = this._acquireDataLock();
+    const lock = this._acquireDataLock();
     const mayWrite =
       typeof PvCore.shouldWriteAfterLockAttempt === "function"
-        ? PvCore.shouldWriteAfterLockAttempt(!!lockDir)
-        : !!lockDir;
+        ? PvCore.shouldWriteAfterLockAttempt(!!lock)
+        : !!lock;
     if (!mayWrite) {
       global.logWarning("[Prompt Vault] Could not acquire data lock; refusing save");
       this._setStatus(_("Could not lock the vault — try again in a moment."), true);
@@ -1661,7 +1843,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
       Main.notifyError(_("Prompt Vault"), _("Failed to save prompts: ") + e.message);
       return false;
     } finally {
-      this._releaseDataLock(lockDir);
+      this._releaseDataLock(lock);
     }
   }
 
@@ -2577,6 +2759,15 @@ class PromptVaultDesklet extends Desklet.Desklet {
         (isActive ? " prompt-vault-chip-active" : "") +
         (extraClass ? " " + extraClass : ""),
     });
+    try {
+      chip.set_style(
+        "min-height: 36px; padding: 6px 10px; color: #f4f5f7; " +
+          "background-color: rgba(255,255,255,0.14); border: 2px solid rgba(255,255,255,0.22); " +
+          "border-radius: 11px;"
+      );
+    } catch (eSt) {
+      /* ignore */
+    }
     this._a11y(chip, label);
     try {
       if (chip.label_actor && chip.label_actor.clutter_text) {
@@ -2596,16 +2787,30 @@ class PromptVaultDesklet extends Desklet.Desklet {
     for (let i = 0; i < n; i++) {
       const chip = this._filterRow.get_child_at_index(i);
       if (!chip) continue;
+      let active = false;
       if (chip._pvFilterMore) {
-        const active = !!chip._pvFilterMoreActive;
-        if (active) chip.add_style_class_name("prompt-vault-chip-active");
-        else chip.remove_style_class_name("prompt-vault-chip-active");
-        continue;
+        active = !!chip._pvFilterMoreActive;
+      } else if (chip._pvFilterSelection) {
+        active = this._chipIsActive(chip._pvFilterSelection);
       }
-      if (!chip._pvFilterSelection) continue;
-      const active = this._chipIsActive(chip._pvFilterSelection);
       if (active) chip.add_style_class_name("prompt-vault-chip-active");
       else chip.remove_style_class_name("prompt-vault-chip-active");
+      try {
+        if (active) {
+          chip.set_style(
+            "min-height: 36px; padding: 6px 10px; color: #ffffff; " +
+              "background-color: #2f62c4; border: 2px solid #2f62c4; border-radius: 11px; font-weight: bold;"
+          );
+        } else {
+          chip.set_style(
+            "min-height: 36px; padding: 6px 10px; color: #f4f5f7; " +
+              "background-color: rgba(255,255,255,0.14); border: 2px solid rgba(255,255,255,0.22); " +
+              "border-radius: 11px;"
+          );
+        }
+      } catch (eSt) {
+        /* ignore */
+      }
     }
   }
 
@@ -2667,21 +2872,26 @@ class PromptVaultDesklet extends Desklet.Desklet {
     this._mkFilterChip(_("All"), { type: "all" });
 
     const favCount = this._prompts.filter((p) => p.favorite).length;
-    this._mkFilterChip(
-      _("Favorites") + (favCount ? " (" + favCount + ")" : ""),
-      { type: "favorites" },
-      "prompt-vault-chip-fav"
-    );
+    const panelW = this._getPanelWidth();
+    // Narrow panels: short labels + fewer category chips so text stays readable.
+    const narrow = panelW > 0 && panelW < 400;
+    const favLabel = narrow
+      ? "★" + (favCount ? " " + favCount : "")
+      : _("Favorites") + (favCount ? " (" + favCount + ")" : "");
+    this._mkFilterChip(favLabel, { type: "favorites" }, "prompt-vault-chip-fav");
 
     const cats = this._getCategories();
     const selectedCat =
       !this._favoritesOnly && this._categoryFilter && this._categoryFilter !== "all"
         ? this._categoryFilter
         : "";
-    const parts = PvCore.partitionCategoryChips(cats, selectedCat, 3);
+    const maxCats = narrow ? 1 : 3;
+    const parts = PvCore.partitionCategoryChips(cats, selectedCat, maxCats);
 
     for (const cat of parts.visible) {
-      this._mkFilterChip(cat, { type: "category", category: cat });
+      const chipLabel =
+        narrow && cat.length > 10 ? cat.slice(0, 9) + "…" : cat;
+      this._mkFilterChip(chipLabel, { type: "category", category: cat });
     }
 
     if (parts.overflow.length) {
@@ -3457,4 +3667,4 @@ class PromptVaultDesklet extends Desklet.Desklet {
 function main(metadata, deskletId) {
   return new PromptVaultDesklet(metadata, deskletId);
 }
-/* pv-cache-bust: 1.9.7-monitor */
+/* pv-cache-bust: 1.10.0-final */

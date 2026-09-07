@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Prompt Vault</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to prompts</a>
+    <div class="app-shell" id="app">
+      <header class="topbar" role="banner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <h1 class="brand-title">Prompt Vault</h1>
+        </div>
+        <button type="button" class="btn btn-primary" id="btn-new" data-action="new">
+          + New
+        </button>
+      </header>
+
+      <main class="main" id="main">
+        <label class="sr-only" for="search">Find a prompt</label>
+        <div class="search-wrap">
+          <input
+            id="search"
+            class="search"
+            type="search"
+            placeholder="Find a prompt…"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+
+        <section class="filter-panel" aria-labelledby="filters-label">
+          <div class="filter-toolbar">
+            <div class="segment" role="group" aria-labelledby="filters-label" id="filters">
+              <span class="sr-only" id="filters-label">Show</span>
+              <button
+                type="button"
+                class="segment-btn chip-active"
+                id="filter-all"
+                aria-pressed="true"
+              >
+                All
+              </button>
+              <button
+                type="button"
+                class="segment-btn"
+                id="filter-fav"
+                aria-pressed="false"
+              >
+                <span class="segment-ico" aria-hidden="true">★</span>
+                Favorites
+              </button>
+            </div>
+
+            <div class="sort-inline">
+              <label class="sort-inline-label" for="sort-mode">Order</label>
+              <select
+                id="sort-mode"
+                class="sort-select"
+                title="Favorites always stay on top"
+              >
+                <option value="recent">Recently used</option>
+                <option value="title">Title (A–Z)</option>
+                <option value="category">Category</option>
+                <option value="uses">Most copied</option>
+              </select>
+            </div>
+          </div>
+
+          <p class="filter-panel-hint" id="filter-hint">Everything in your vault</p>
+
+          <div class="filter-cats-block" id="filters-cats-wrap" hidden>
+            <div
+              class="filters-cats"
+              role="group"
+              aria-label="Categories"
+              id="filters-cats"
+            ></div>
+          </div>
+        </section>
+
+        <div id="status" class="status" role="status" aria-live="polite"></div>
+
+        <section class="list-section" aria-label="Your prompts">
+          <div id="list" class="list"></div>
+        </section>
+      </main>
+
+      <footer class="footer" role="contentinfo">
+        <button type="button" class="btn btn-ghost" id="btn-backup">Backup</button>
+        <button type="button" class="btn btn-ghost" id="btn-import">Import</button>
+        <button type="button" class="btn btn-ghost" id="btn-shortcuts">Shortcuts</button>
+        <button type="button" class="btn btn-ghost" id="btn-theme">Light</button>
+      </footer>
+    </div>
+
+    <!-- Editor sheet -->
+    <div id="editor-backdrop" class="backdrop" hidden></div>
+    <div
+      id="editor"
+      class="sheet"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="editor-title"
+      hidden
+    >
+      <div class="sheet-head">
+        <h2 id="editor-title">New prompt</h2>
+        <button type="button" class="btn btn-ghost btn-icon" id="editor-close" aria-label="Close">
+          ✕
+        </button>
+      </div>
+      <div class="sheet-body">
+        <p class="hint">Write your prompt. Leave the name blank and we’ll use the first line.</p>
+        <label class="field-label" for="field-content">Your prompt</label>
+        <textarea id="field-content" class="textarea" rows="10" required></textarea>
+        <p id="editor-error" class="error" hidden></p>
+
+        <label class="field-label" for="field-title">Name (optional)</label>
+        <input id="field-title" class="input" type="text" placeholder="First line becomes the name" />
+
+        <p class="field-label" id="slot-label">Quick paste key</p>
+        <p class="hint">Super+Ctrl+number pastes this even when the app is closed.</p>
+        <div class="slots" role="group" aria-labelledby="slot-label" id="slot-group"></div>
+
+        <details class="extras">
+          <summary>More options</summary>
+          <label class="field-label" for="field-category">Category</label>
+          <input id="field-category" class="input" type="text" value="General" />
+          <label class="field-label" for="field-tags">Tags</label>
+          <input id="field-tags" class="input" type="text" placeholder="comma, separated" />
+          <label class="field-label" for="field-notes">Notes</label>
+          <input id="field-notes" class="input" type="text" />
+        </details>
+      </div>
+      <div class="sheet-foot">
+        <button type="button" class="btn btn-ghost" id="editor-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="editor-save">Save</button>
+      </div>
+    </div>
+
+    <!-- Delete confirm -->
+    <div id="confirm-backdrop" class="backdrop" hidden></div>
+    <div
+      id="confirm"
+      class="sheet sheet-sm"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="confirm-title"
+      hidden
+    >
+      <div class="sheet-head">
+        <h2 id="confirm-title">Delete this prompt?</h2>
+      </div>
+      <div class="sheet-body">
+        <p id="confirm-text" class="hint"></p>
+      </div>
+      <div class="sheet-foot">
+        <button type="button" class="btn btn-ghost" id="confirm-cancel">Keep it</button>
+        <button type="button" class="btn btn-danger" id="confirm-ok">Delete</button>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

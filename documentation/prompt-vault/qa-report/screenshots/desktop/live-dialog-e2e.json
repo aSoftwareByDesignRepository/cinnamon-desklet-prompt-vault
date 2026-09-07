@@ -1,30 +1,23 @@
 {
   "product": "prompt-vault@alex",
-  "version": "1.9.7",
-  "run_at_utc": "2026-09-07T10:41:00Z",
-  "method": "Cinnamon.Eval + Clutter geometry on desklet's monitor",
-  "monitors": [
-    { "i": 0, "x": 2560, "y": 0, "w": 1920, "h": 1080, "role": "desklet host (secondary)" },
-    { "i": 1, "x": 0, "y": 0, "w": 2560, "h": 1600, "role": "primary" }
-  ],
-  "root_cause_1_9_7": {
-    "bug": "Dialog not responsive on second screen — Cancel/Save off-screen with long prompts",
-    "cause": "_dialogLayoutOpts used primaryMonitor.height (1600) while desklet+dialog sit on 1080 secondary → bodyMax=1444 overflowed the host monitor"
+  "version": "1.10.0",
+  "run_at_utc": "2026-09-07T11:35:00Z",
+  "root_causes_fixed": {
+    "unwritable_textarea": "ScrollView was taller than ClutterText (200px vs 16px). Now scroll hugs natural entry height (delta=0); chrome transparent until long-text body fallback.",
+    "invisible_slot_labels": "expand:true + min-width:0 squeezed chips; forced 44px + #3d4454 / #ffffff inline styles.",
+    "filter_chip_clipping": "Narrow panel: shorter ★ labels + fewer category chips."
   },
-  "fix": "Size/pin dialog from desklet monitor via monitorForPoint; bodyMax=924 on 1080; long prompts use body-scroll fallback",
-  "liveProof_secondary_1080": {
-    "layoutH": 1080,
-    "bodyMax": 924,
-    "bodyH": 924,
-    "saveBottom": 1068,
-    "monBottom": 1080,
-    "saveOnScreen": true,
-    "dialogOnDeskMon": true,
+  "liveProof_empty": {
+    "scrollH": 36,
+    "entryH": 36,
+    "ctH": 16,
+    "delta": 0
+  },
+  "liveProof_long": {
     "fallback": true,
+    "entryH": 2436,
+    "saveOnScreen": true,
     "atEnd": true
   },
-  "shots": {
-    "dialog-secondary-1080-save-visible": "/home/alex/Development/desklets/prompt-vault/documentation/prompt-vault/qa-report/screenshots/desktop/dialog-secondary-1080-save-visible.png"
-  },
-  "nodeSuite": { "tests": 152, "pass": 152, "fail": 0 }
+  "nodeSuite": { "tests": 155, "pass": 155, "fail": 0 }
 }

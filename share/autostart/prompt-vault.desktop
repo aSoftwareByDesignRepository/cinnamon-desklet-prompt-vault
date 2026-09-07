@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Prompt Vault
+Comment=Start Prompt Vault at login
+Exec=prompt-vault
+Icon=prompt-vault
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=3
+NoDisplay=false
