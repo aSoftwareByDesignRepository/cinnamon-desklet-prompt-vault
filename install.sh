@@ -13,25 +13,28 @@ DEST_DIR="${HOME}/.local/share/cinnamon/desklets"
 DEST="${DEST_DIR}/${UUID}"
 BIN_DIR="${HOME}/.local/bin"
 ICON_NAME="prompt-vault"
-INSTALL_SHORTCUTS=0
+INSTALL_SHORTCUTS=1
 INSTALL_AUTOSTART=1
 
 usage() {
   cat <<'EOF'
-Usage: ./install.sh [--shortcuts] [--no-autostart] [--autostart]
+Usage: ./install.sh [--no-shortcuts] [--no-autostart] [--autostart]
 
   Installs the desklet (symlink), standalone app launcher, icons, menu entry,
-  login autostart (default on), and CLI tools into ~/.local.
+  login autostart (default on), paste keys Super+Ctrl+1–9 (default on),
+  and CLI tools into ~/.local.
 
-  --shortcuts      Register Super+Ctrl+1–9 Cinnamon custom shortcuts.
+  --no-shortcuts   Skip registering paste keys (you can turn them on in the app).
   --autostart      Install login autostart (default).
   --no-autostart   Skip login autostart (or remove an existing one).
+  --shortcuts      Force-register paste keys (default already on).
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --shortcuts) INSTALL_SHORTCUTS=1 ;;
+    --no-shortcuts) INSTALL_SHORTCUTS=0 ;;
     --autostart) INSTALL_AUTOSTART=1 ;;
     --no-autostart) INSTALL_AUTOSTART=0 ;;
     -h|--help) usage; exit 0 ;;
@@ -152,12 +155,19 @@ echo "             ${BIN_DIR}/prompt-vault-hotkey"
 echo "             ${BIN_DIR}/prompt-vault-setup-shortcuts"
 echo
 echo "Next:"
-echo "  • Open:           prompt-vault   (or the menu entry)"
-echo "  • Shortcuts:      Footer → Shortcuts  (or: prompt-vault-setup-shortcuts)"
-echo "  • Paste:          Super+Ctrl+1–9  (works with the app closed)"
+echo "  • Open:           prompt-vault   (or the menu / Start menu)"
+echo "  • Paste anywhere: Super+Ctrl+1–9  (works with the app closed)"
+echo "  • Assign a key:   Edit a prompt → pick slot 1–9"
+if [[ "${INSTALL_SHORTCUTS}" -eq 0 ]]; then
+  echo "  • Turn on keys:   open the app (it offers one button) or: prompt-vault-setup-shortcuts"
+fi
 echo "  • Disable login:  ./install.sh --no-autostart"
 
 if [[ "${INSTALL_SHORTCUTS}" -eq 1 ]]; then
   echo
-  "${BIN_DIR}/prompt-vault-setup-shortcuts"
+  if "${BIN_DIR}/prompt-vault-setup-shortcuts"; then
+    :
+  else
+    echo "warning: paste keys were not registered. Open Prompt Vault and tap “Turn on paste keys”." >&2
+  fi
 fi

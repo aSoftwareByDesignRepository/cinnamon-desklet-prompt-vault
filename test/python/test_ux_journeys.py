@@ -247,7 +247,12 @@ class StaticUiAuditTests(unittest.TestCase):
         self.assertIn("+ new", texts)
         self.assertIn("backup", texts)
         self.assertIn("import", texts)
-        self.assertIn("shortcuts", texts)
+        self.assertTrue(
+            "paste keys" in texts or "shortcuts" in texts,
+            f"expected paste-keys control, got {texts}",
+        )
+        self.assertIn("keys-banner", html)
+        self.assertIn("btn-enable-keys", html)
         self.assertNotIn("more", texts)
         self.assertNotIn("menu", texts)
         self.assertIn("btn-new", ids)
@@ -255,6 +260,8 @@ class StaticUiAuditTests(unittest.TestCase):
         js = (WEB / "app.js").read_text(encoding="utf-8")
         for needle in ('data-action="copy"', 'data-action="edit"', 'data-action="fav"', 'data-action="delete"'):
             self.assertIn(needle, js)
+        self.assertIn("syncPasteKeys", js)
+        self.assertIn("ensure_shortcuts", js)
         self.assertNotIn("More", js)
         self.assertNotIn("Menu", js)
 

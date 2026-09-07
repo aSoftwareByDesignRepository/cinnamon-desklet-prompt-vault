@@ -85,6 +85,19 @@
 
         <div id="status" class="status" role="status" aria-live="polite"></div>
 
+        <aside id="keys-banner" class="keys-banner" hidden role="region" aria-labelledby="keys-banner-title">
+          <div class="keys-banner-copy">
+            <strong id="keys-banner-title">Turn on paste keys</strong>
+            <p id="keys-banner-text">
+              One tap. Then Super+Ctrl+1–9 pastes a prompt into any app — even when this window is closed.
+            </p>
+          </div>
+          <div class="keys-banner-actions">
+            <button type="button" class="btn btn-primary" id="btn-enable-keys">Turn on</button>
+            <button type="button" class="btn btn-ghost" id="btn-dismiss-keys">Not now</button>
+          </div>
+        </aside>
+
         <section class="list-section" aria-label="Your prompts">
           <div id="list" class="list"></div>
         </section>
@@ -93,7 +106,15 @@
       <footer class="footer" role="contentinfo">
         <button type="button" class="btn btn-ghost" id="btn-backup">Backup</button>
         <button type="button" class="btn btn-ghost" id="btn-import">Import</button>
-        <button type="button" class="btn btn-ghost" id="btn-shortcuts">Shortcuts</button>
+        <button
+          type="button"
+          class="btn btn-ghost"
+          id="btn-shortcuts"
+          aria-label="Paste keys: turn on Super+Ctrl+1 to 9"
+          title="Turn on Super+Ctrl+1–9 paste keys"
+        >
+          Paste keys
+        </button>
         <button type="button" class="btn btn-ghost" id="btn-theme">Light</button>
       </footer>
     </div>
@@ -124,7 +145,9 @@
         <input id="field-title" class="input" type="text" placeholder="First line becomes the name" />
 
         <p class="field-label" id="slot-label">Quick paste key</p>
-        <p class="hint">Super+Ctrl+number pastes this even when the app is closed.</p>
+        <p class="hint">
+          Pick 1–9. Then Super+Ctrl+that number pastes this prompt anywhere — even with the app closed.
+        </p>
         <div class="slots" role="group" aria-labelledby="slot-label" id="slot-group"></div>
 
         <details class="extras">

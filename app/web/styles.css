@@ -493,6 +493,48 @@ html[data-theme="light"] .chip-cat.chip-active {
   font-weight: 700;
 }
 
+.keys-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 18px;
+  margin: 4px 0 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+.keys-banner[hidden] {
+  display: none !important;
+}
+.keys-banner-copy {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.keys-banner-copy strong {
+  display: block;
+  font-size: 1.05rem;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.keys-banner-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+.keys-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.keys-banner-actions .btn-primary {
+  min-height: var(--target);
+  min-width: 7.5rem;
+}
+
 .list {
   display: flex;
   flex-direction: column;

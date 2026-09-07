@@ -16,6 +16,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
+import shortcuts
 import vault
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -90,6 +91,8 @@ class VaultBridge:
             "backup",
             "import_merge",
             "install_shortcuts",
+            "shortcut_status",
+            "ensure_shortcuts",
             "open_folder",
             "ping",
         }
@@ -269,14 +272,18 @@ class VaultBridge:
         prompts = vault.mutate_prompts(mutator)
         return _ok({"imported": len(incoming), "total": len(prompts)})
 
+    def _op_shortcut_status(self, _msg: dict[str, Any]) -> dict[str, Any]:
+        return _ok(shortcuts.status())
+
+    def _op_ensure_shortcuts(self, _msg: dict[str, Any]) -> dict[str, Any]:
+        result = shortcuts.ensure(vault.data_dir())
+        if result.get("ok") is False and not result.get("ready"):
+            return _err(result.get("message") or "Could not turn on paste keys.", "shortcuts")
+        return _ok(result)
+
     def _op_install_shortcuts(self, _msg: dict[str, Any]) -> dict[str, Any]:
-        cmd = _bin("prompt-vault-setup-shortcuts")
-        if not cmd.is_file():
-            return _err("Run ./install.sh once, then try Shortcuts again.", "missing")
-        env = os.environ.copy()
-        env["PROMPT_VAULT_DATA_DIR"] = str(vault.data_dir())
-        subprocess.run([str(cmd)], check=True, env=env, timeout=60)
-        return _ok({"message": "Shortcuts ready. Super+Ctrl+1–9 pastes anywhere."})
+        # Same as ensure — kept for older UI / desklet-adjacent callers.
+        return self._op_ensure_shortcuts(_msg)
 
     def _op_open_folder(self, _msg: dict[str, Any]) -> dict[str, Any]:
         folder = vault.ensure_data_dir()

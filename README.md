@@ -44,21 +44,27 @@ The UI is a **local WebKit view** (ink stage, mint accent, 48px targets) talking
 to a locked Python vault — no network, no remote URLs.
 
 ```bash
-./install.sh                 # app + icon + menu + login autostart
-./install.sh --shortcuts     # also register Super+Ctrl+1–9
-./install.sh --no-autostart  # install without starting at login
-prompt-vault                 # open when you need it
+./install.sh          # app + menu + paste keys + login start
+prompt-vault          # open when you need it
 ```
+
+That’s it. Paste keys (**Super+Ctrl+1–9**) are turned on during install, and the app also turns them on automatically the first time you open it. Assign a number when you edit a prompt.
 
 | Always on screen | Action |
 | --- | --- |
 | **+ New** | Create (prompt text first; name optional) |
 | **Copy · Edit · ★ · Delete** | On every card — nothing hidden |
 | **All / ★ Favorites** | Filter (search finds the rest) |
-| **Backup · Import · Shortcuts · Light** | Footer |
+| **Backup · Import · Paste keys · Light** | Footer |
 | `Ctrl+N` / `Ctrl+F` / `Ctrl+S` | New / Find / Backup |
 
-Assign paste keys 1–9 when editing, then **Super+Ctrl+1–9** pastes from any focused field — even after you close the window. The app and desklet share one vault; mutations always reload under the shared lock so CLI hotkeys cannot lose counts.
+**How paste keys work (granny edition):**
+
+1. Open Prompt Vault (install already turned the keys on).
+2. Edit a prompt → tap a number **1–9**.
+3. Click into any text box in any app → press **Super+Ctrl+that number**.
+
+If the green “Turn on paste keys” strip appears, tap **Turn on** once. No Settings menus, no PhD.
 
 ## Typing in a desklet (how focus works)
 
@@ -66,7 +72,7 @@ Desklets live on the desktop layer, which normally never receives the keyboard.
 Prompt Vault takes a proper compositor input grab for the **search box** and
 optional **template fill** forms (only when *Always copy raw* is off). **Add/edit**
 opens a Cinnamon modal dialog (same mechanism as system confirmations) with its
-own focus and scroll handling. The footer actions (**Add prompt**, Shortcuts,
+own focus and scroll handling. The footer actions (**Add prompt**, paste keys,
 Export, Import, Data folder) are a stable chrome strip — they are never
 reparented during resize, so they cannot vanish.
 
@@ -89,33 +95,15 @@ reparented during resize, so they cannot vanish.
 | Right-click | Copy / Paste context menu |
 | `Esc` | Cancel the form / clear search |
 
-### Global copy shortcuts (system-wide)
+### Global paste keys (system-wide)
 
-1. Run `./install.sh` (installs CLI helpers into `~/.local/bin`).
-2. In Prompt Vault, **Edit** a prompt → **Keyboard shortcut** → pick slot **1–9**.
-3. Click **Shortcuts** in the toolbar (or right-click → **Install keyboard shortcuts**).
-4. **Click into a text field**, then press **Super+Ctrl+1** … **Super+Ctrl+9** to paste that slot.
+On Linux Mint / Cinnamon this is automatic:
 
-| Shortcut | Action |
-| --- | --- |
-| `Super+Ctrl+1` … `Super+Ctrl+9` | Paste prompt assigned to that slot |
+1. `./install.sh` (or open the app — it turns keys on for you).
+2. Edit a prompt → pick slot **1–9**.
+3. Click a text field → **Super+Ctrl+1** … **Super+Ctrl+9**.
 
-Uses **Super+Ctrl** (not Super+Shift) to avoid conflicts with Cinnamon/Mint shortcuts
-such as Super+1–9 app switching. Auto-paste on X11 uses **python3-xlib** (usually
-already installed); **xdotool** is optional. On Wayland install **wtype** or **ydotool**.
-Re-run **Shortcuts** after every `./install.sh` update.
-
-Change bindings in **Settings → Keyboard → Custom Shortcuts** (entries named
-*Prompt Vault: Slot N*). Re-run **Shortcuts** after changing the data folder in
-desklet settings so commands point at the right `prompts.json`.
-
-CLI (optional):
-
-```bash
-prompt-vault-copy --list          # show slot assignments
-prompt-vault-copy --slot 3 --paste   # copy + auto-paste slot 3
-./install.sh --shortcuts          # install desklet + register shortcuts
-```
+Optional: `./install.sh --no-shortcuts` skips registration; the in-app **Turn on** button still works.
 
 ## Accessibility & design
 

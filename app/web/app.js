@@ -30,6 +30,10 @@
     btnImport: document.getElementById("btn-import"),
     btnShortcuts: document.getElementById("btn-shortcuts"),
     btnTheme: document.getElementById("btn-theme"),
+    keysBanner: document.getElementById("keys-banner"),
+    keysBannerText: document.getElementById("keys-banner-text"),
+    btnEnableKeys: document.getElementById("btn-enable-keys"),
+    btnDismissKeys: document.getElementById("btn-dismiss-keys"),
     editor: document.getElementById("editor"),
     editorBackdrop: document.getElementById("editor-backdrop"),
     editorTitle: document.getElementById("editor-title"),
@@ -112,8 +116,9 @@
   }
 
   async function api(op, fields) {
-    if (state.busy && op !== "list") return null;
-    state.busy = true;
+    const lightweight = op === "list" || op === "shortcut_status" || op === "ping";
+    if (state.busy && !lightweight) return null;
+    if (!lightweight) state.busy = true;
     try {
       const result = await callHost(Object.assign({ op: op }, fields || {}));
       if (!result || result.ok === false) {
@@ -125,8 +130,80 @@
       setStatus(String(err.message || err), "error");
       return null;
     } finally {
-      state.busy = false;
+      if (!lightweight) state.busy = false;
     }
+  }
+
+  function hideKeysBanner() {
+    if (el.keysBanner) el.keysBanner.hidden = true;
+  }
+
+  function showKeysBanner(text, canEnable) {
+    if (!el.keysBanner) return;
+    if (el.keysBannerText) el.keysBannerText.textContent = text;
+    if (el.btnEnableKeys) el.btnEnableKeys.hidden = !canEnable;
+    if (el.btnDismissKeys) el.btnDismissKeys.hidden = false;
+    el.keysBanner.hidden = false;
+  }
+
+  function markPasteKeysReady(message) {
+    hideKeysBanner();
+    if (el.btnShortcuts) {
+      el.btnShortcuts.textContent = "Paste keys ✓";
+      el.btnShortcuts.setAttribute(
+        "aria-label",
+        "Paste keys are on: Super+Ctrl+1 to 9"
+      );
+      el.btnShortcuts.title = "Paste keys are on (Super+Ctrl+1–9)";
+    }
+    if (message) setStatus(message, "ok");
+  }
+
+  async function syncPasteKeys(opts) {
+    opts = opts || {};
+    const status = await api("shortcut_status");
+    if (!status) return null;
+    if (status.ready) {
+      markPasteKeysReady(opts.announce ? status.message || "Paste keys are on." : "");
+      if (!opts.announce) {
+        // Keep status line clean on quiet boot when already configured.
+        if (el.btnShortcuts) {
+          el.btnShortcuts.textContent = "Paste keys ✓";
+          el.btnShortcuts.setAttribute(
+            "aria-label",
+            "Paste keys are on: Super+Ctrl+1 to 9"
+          );
+        }
+        hideKeysBanner();
+      }
+      return status;
+    }
+    if (status.canInstall && opts.auto) {
+      const data = await api("ensure_shortcuts");
+      if (data && data.ready) {
+        markPasteKeysReady(data.message);
+        return data;
+      }
+    }
+    if (localStorage.getItem("prompt-vault.keysBannerDismissed") === "1" && !opts.forceBanner) {
+      if (el.btnShortcuts) el.btnShortcuts.textContent = "Paste keys";
+      return status;
+    }
+    if (!status.cinnamon) {
+      showKeysBanner(
+        "Paste keys need Linux Mint with the Cinnamon desktop. This desktop can’t register them.",
+        false
+      );
+    } else if (!status.helpersOk) {
+      showKeysBanner("Almost there — run ./install.sh once, then tap Turn on.", true);
+    } else {
+      showKeysBanner(
+        "One tap. Then Super+Ctrl+1–9 pastes a prompt into any app — even when this window is closed.",
+        true
+      );
+    }
+    if (el.btnShortcuts) el.btnShortcuts.textContent = "Paste keys";
+    return status;
   }
 
   function renderSlots() {
@@ -511,9 +588,31 @@
     }
   });
   el.btnShortcuts.addEventListener("click", async function () {
-    const data = await api("install_shortcuts");
-    if (data) setStatus(data.message || "Shortcuts ready.", "ok");
+    localStorage.removeItem("prompt-vault.keysBannerDismissed");
+    const data = await api("ensure_shortcuts");
+    if (data && data.ready) {
+      markPasteKeysReady(data.message || "Paste keys ready.");
+    } else {
+      await syncPasteKeys({ forceBanner: true });
+    }
   });
+  if (el.btnEnableKeys) {
+    el.btnEnableKeys.addEventListener("click", async function () {
+      localStorage.removeItem("prompt-vault.keysBannerDismissed");
+      const data = await api("ensure_shortcuts");
+      if (data && data.ready) {
+        markPasteKeysReady(data.message || "Paste keys ready.");
+      } else {
+        await syncPasteKeys({ forceBanner: true });
+      }
+    });
+  }
+  if (el.btnDismissKeys) {
+    el.btnDismissKeys.addEventListener("click", function () {
+      localStorage.setItem("prompt-vault.keysBannerDismissed", "1");
+      hideKeysBanner();
+    });
+  }
   el.btnTheme.addEventListener("click", function () {
     state.theme = state.theme === "dark" ? "light" : "dark";
     applyTheme();
@@ -542,5 +641,7 @@
   applyTheme();
   applySortSelect();
   renderSlots();
-  refresh();
+  refresh().then(function () {
+    return syncPasteKeys({ auto: true });
+  });
 })();

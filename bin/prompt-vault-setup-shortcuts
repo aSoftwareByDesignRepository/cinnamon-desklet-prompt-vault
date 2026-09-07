@@ -130,12 +130,11 @@ if "@as" in kb.get_strv("custom-list"):
     sys.exit(1)
 PY
 
-echo "Prompt Vault keyboard shortcuts installed:"
-echo "  ${KEY_COMBO}+1 … ${KEY_COMBO}+9  →  paste slot 1 … 9 into the focused field"
+echo "Prompt Vault paste keys are on:"
+echo "  ${KEY_COMBO}+1 … ${KEY_COMBO}+9  →  paste into whatever you are typing"
 echo
-echo "Focus a text field first, then press the shortcut."
-echo "Change combos: Settings → Keyboard → Custom Shortcuts (Prompt Vault: Slot N)"
-echo "Assign prompts: Prompt Vault → Edit prompt → Shortcut slot"
+echo "Next: edit a prompt → pick a number 1–9 → click a text box → press the keys."
+echo "That’s all. (Advanced: Settings → Keyboard → Custom Shortcuts)"
 echo
 if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   if ! command -v wtype >/dev/null 2>&1 && ! command -v ydotool >/dev/null 2>&1; then
