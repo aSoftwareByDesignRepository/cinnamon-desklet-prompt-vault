@@ -47,20 +47,41 @@ var PANEL = {
   rootPadX: 32,
 };
 
-/** Edit-dialog content area — independent of desklet list height. */
+/**
+ * Edit-dialog geometry — independent of desklet list_height.
+ *
+ * Critical invariant (Save must stay on-screen):
+ *   dialogBodyMaxHeight(screen) + buttonBarHeight + dialogMargin <= screenHeight
+ * Meta fields live inside the body scroll; the content textarea viewport is
+ * budgeted from whatever remains after metaChromeHeight.
+ */
 var DIALOG_CONTENT = {
-  minViewport: 200,
-  /** Fallback cap when screen height is unknown; real dialogs use dialogViewportBudget(). */
-  maxViewport: 520,
-  minEntry: 120,
+  minViewport: 160,
+  /** Cap for the content textarea viewport (not the whole dialog). */
+  maxViewport: 420,
+  minEntry: 100,
   pad: 24,
-  /** Horizontal chrome inside the scroll (padding + border). */
+  /** Horizontal chrome inside the content scroll (padding + border). */
   textChromeX: 34,
   minTextWidth: 180,
   minDialogWidth: 420,
   maxDialogWidth: 680,
-  /** Fixed dialog chrome below the scroll (meta fields, slots, buttons, margins). */
-  dialogChromeHeight: 380,
+  /** Title + 4 fields + shortcut block + labels/hints (inside body scroll). */
+  metaChromeHeight: 360,
+  /** ModalDialog button row (Cancel / Save) — must never scroll away. */
+  buttonBarHeight: 72,
+  /** Stage margins + dialog padding around the modal. */
+  dialogMargin: 56,
+  /** Always-visible hint between body scroll and Cancel/Save. */
+  footerHintHeight: 28,
+  /** Minimum body scroll viewport so tiny screens still show something usable. */
+  minBodyHeight: 240,
+  /**
+   * Legacy alias used by older call sites / tests: approximate chrome that
+   * used to sit *outside* a lone content scroll (meta + buttons + margins).
+   * Prefer metaChromeHeight + buttonBarHeight + dialogMargin for new math.
+   */
+  dialogChromeHeight: 360 + 72 + 56,
 };
 
 var TEMPLATE_RE_SOURCE = "\\{\\{\\s*([^{}]+?)\\s*\\}\\}";
@@ -329,6 +350,78 @@ function assignHotkeySlot(prompts, promptId, slot, nowFn) {
   });
 }
 
+/**
+ * Pure add/edit commit planner — no I/O. Caller snapshots, applies `next`,
+ * saves, and rolls back to `snapshot` on failure.
+ *
+ * @param {object[]} prompts
+ * @param {object|null} existing - current prompt or null for create
+ * @param {object} values - title/category/content/tags/notes/hotkeySlot
+ * @param {{ uuid: function(): string, now: function(): string }} deps
+ * @returns {{ ok: true, snapshot: object[], next: object[] } | { ok: false, error: string }}
+ */
+function buildPromptCommit(prompts, existing, values, deps) {
+  if (!deps || typeof deps.uuid !== "function" || typeof deps.now !== "function") {
+    throw new Error("buildPromptCommit requires deps.uuid and deps.now");
+  }
+  values = isPlainObject(values) ? values : {};
+  var list = Array.isArray(prompts) ? prompts : [];
+  var slot = normalizeHotkeySlot(values.hotkeySlot);
+  var keepId = existing && isSafePromptId(existing.id) ? existing.id : null;
+  var now = deps.now();
+
+  if (existing) {
+    if (!keepId) return { ok: false, error: "missing" };
+    var found = false;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === keepId) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) return { ok: false, error: "missing" };
+  }
+
+  var snapshot = list.map(function (p) {
+    return Object.assign({}, p);
+  });
+  var next = snapshot.map(function (p) {
+    if (slot && p.hotkeySlot === slot && p.id !== keepId) {
+      return Object.assign({}, p, { hotkeySlot: 0, updatedAt: now });
+    }
+    return p;
+  });
+
+  if (existing) {
+    for (var j = 0; j < next.length; j++) {
+      if (next[j].id === keepId) {
+        next[j] = Object.assign({}, next[j], values, {
+          hotkeySlot: slot,
+          updatedAt: now,
+        });
+        break;
+      }
+    }
+  } else {
+    next.push(
+      Object.assign(
+        {
+          id: deps.uuid(),
+          favorite: false,
+          createdAt: now,
+          updatedAt: now,
+          lastUsedAt: null,
+          useCount: 0,
+        },
+        values,
+        { hotkeySlot: slot }
+      )
+    );
+  }
+
+  return { ok: true, snapshot: snapshot, next: next };
+}
+
 function parsePromptsPayload(parsed) {
   if (isPlainObject(parsed) && Array.isArray(parsed.prompts)) return parsed.prompts;
   if (Array.isArray(parsed)) return parsed;
@@ -374,6 +467,38 @@ function mergeUsageFromDisk(memory, disk) {
     if (dt && (!mt || dt > mt)) next.lastUsedAt = d.lastUsedAt;
     return next;
   });
+}
+
+/**
+ * Shared lock policy for desklet (GJS mkdir) and CLI (Python mkdir).
+ * Wait this long for the peer; steal only when the lockdir is clearly stale.
+ */
+var LOCK = {
+  waitSeconds: 5,
+  staleSeconds: 10,
+};
+
+/**
+ * Absolute No-Go: never write prompts.json without holding the shared lock.
+ * (Previously the desklet logged "saving anyway" and raced the CLI.)
+ */
+function shouldWriteAfterLockAttempt(lockAcquired) {
+  return lockAcquired === true;
+}
+
+/**
+ * Match CLI: steal a leftover lockdir only when its age clearly exceeds the
+ * stale threshold (crash / killed process). Unknown ages never steal.
+ */
+function shouldStealStaleLock(ageSeconds, staleThresholdSeconds) {
+  var age = Number(ageSeconds);
+  var thr =
+    staleThresholdSeconds === undefined || staleThresholdSeconds === null
+      ? LOCK.staleSeconds
+      : Number(staleThresholdSeconds);
+  if (!Number.isFinite(age) || !Number.isFinite(thr)) return false;
+  if (age < 0 || thr < 0) return false;
+  return age > thr;
 }
 
 function clampPanelWidth(w) {
@@ -438,7 +563,31 @@ function estimateTextHeight(text, textWidthPx, opts) {
 }
 
 /**
- * Viewport height budget from monitor height (meta fields + buttons eat the rest).
+ * Max height for the scrollable dialog *body* (everything except Cancel/Save).
+ * Keeps the ModalDialog button bar on-screen on short monitors.
+ *
+ * @param {number} screenHeightPx
+ * @param {object} [opts]
+ * @returns {number}
+ */
+function dialogBodyMaxHeight(screenHeightPx, opts) {
+  opts = opts || {};
+  var button = Number(opts.buttonBarHeight);
+  if (!Number.isFinite(button)) button = DIALOG_CONTENT.buttonBarHeight;
+  var margin = Number(opts.dialogMargin);
+  if (!Number.isFinite(margin)) margin = DIALOG_CONTENT.dialogMargin;
+  var footer = Number(opts.footerHintHeight);
+  if (!Number.isFinite(footer)) footer = DIALOG_CONTENT.footerHintHeight;
+  var minBody = Number(opts.minBodyHeight);
+  if (!Number.isFinite(minBody)) minBody = DIALOG_CONTENT.minBodyHeight;
+  var h = Number(screenHeightPx);
+  if (!Number.isFinite(h) || h <= 0) h = 900;
+  var max = Math.floor(h - button - margin - footer);
+  return Math.max(minBody, max);
+}
+
+/**
+ * Content-textarea viewport budget: body max minus meta fields.
  * @param {number} screenHeightPx
  * @param {object} [opts]
  * @returns {number}
@@ -449,12 +598,44 @@ function dialogViewportBudget(screenHeightPx, opts) {
   if (!Number.isFinite(minView)) minView = DIALOG_CONTENT.minViewport;
   var absMax = Number(opts.absMaxViewport);
   if (!Number.isFinite(absMax)) absMax = DIALOG_CONTENT.maxViewport;
-  var chrome = Number(opts.chromeHeight);
-  if (!Number.isFinite(chrome)) chrome = DIALOG_CONTENT.dialogChromeHeight;
+  var meta = Number(opts.metaChromeHeight);
+  if (!Number.isFinite(meta)) {
+    // Back-compat: chromeHeight meant "everything except content viewport".
+    var legacy = Number(opts.chromeHeight);
+    if (Number.isFinite(legacy)) {
+      meta = Math.max(
+        0,
+        legacy - DIALOG_CONTENT.buttonBarHeight - DIALOG_CONTENT.dialogMargin
+      );
+    } else {
+      meta = DIALOG_CONTENT.metaChromeHeight;
+    }
+  }
+  var bodyMax = dialogBodyMaxHeight(screenHeightPx, opts);
+  var budget = Math.floor(bodyMax - meta);
+  return Math.max(minView, Math.min(absMax, budget));
+}
+
+/**
+ * True when body + buttons + margin fit on the monitor (Save reachable).
+ * @param {number} screenHeightPx
+ * @param {number} [bodyHeightPx] - defaults to dialogBodyMaxHeight(screen)
+ * @param {object} [opts]
+ * @returns {boolean}
+ */
+function dialogSaveBarFitsOnScreen(screenHeightPx, bodyHeightPx, opts) {
+  opts = opts || {};
   var h = Number(screenHeightPx);
   if (!Number.isFinite(h) || h <= 0) h = 900;
-  var budget = Math.floor(h - chrome);
-  return Math.max(minView, Math.min(absMax, budget));
+  var body = Number(bodyHeightPx);
+  if (!Number.isFinite(body)) body = dialogBodyMaxHeight(h, opts);
+  var button = Number(opts.buttonBarHeight);
+  if (!Number.isFinite(button)) button = DIALOG_CONTENT.buttonBarHeight;
+  var margin = Number(opts.dialogMargin);
+  if (!Number.isFinite(margin)) margin = DIALOG_CONTENT.dialogMargin;
+  var footer = Number(opts.footerHintHeight);
+  if (!Number.isFinite(footer)) footer = DIALOG_CONTENT.footerHintHeight;
+  return body + button + margin + footer <= h + 0.5;
 }
 
 /**
@@ -464,6 +645,37 @@ function dialogViewportBudget(screenHeightPx, opts) {
  * @param {object} [opts]
  * @returns {{ dialogWidth: number, maxViewport: number, minViewport: number }}
  */
+/**
+ * Pick the monitor that should drive dialog geometry.
+ * Prefer the desklet's monitor (multi-monitor: primary height must NOT win).
+ *
+ * @param {{x:number,y:number,width:number,height:number}[]} monitors
+ * @param {{x:number,y:number}} point - desklet (or pointer) position
+ * @param {{x:number,y:number,width:number,height:number}|null} [primary]
+ * @returns {{x:number,y:number,width:number,height:number}|null}
+ */
+function monitorForPoint(monitors, point, primary) {
+  var list = Array.isArray(monitors) ? monitors : [];
+  var px = Number(point && point.x);
+  var py = Number(point && point.y);
+  if (Number.isFinite(px) && Number.isFinite(py)) {
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (!m) continue;
+      var mx = Number(m.x);
+      var my = Number(m.y);
+      var mw = Number(m.width);
+      var mh = Number(m.height);
+      if (![mx, my, mw, mh].every(Number.isFinite) || mw <= 0 || mh <= 0) continue;
+      if (px >= mx && px < mx + mw && py >= my && py < my + mh) return m;
+    }
+  }
+  if (primary && Number.isFinite(Number(primary.width)) && Number.isFinite(Number(primary.height))) {
+    return primary;
+  }
+  return list.length ? list[0] : null;
+}
+
 function dialogLayoutContext(screenWidthPx, screenHeightPx, opts) {
   opts = opts || {};
   var panelW = Number(opts.panelWidth);
@@ -480,6 +692,9 @@ function dialogLayoutContext(screenWidthPx, screenHeightPx, opts) {
     dialogWidth: dialogWidth,
     maxViewport: dialogViewportBudget(screenHeightPx, opts),
     minViewport: DIALOG_CONTENT.minViewport,
+    bodyMaxHeight: dialogBodyMaxHeight(screenHeightPx, opts),
+    screenHeight: Number(screenHeightPx) || 0,
+    screenWidth: screenW,
   };
 }
 
@@ -597,6 +812,47 @@ function clampScrollValue(value, lower, upper, pageSize) {
   if (v < lo) return lo;
   if (v > max) return max;
   return v;
+}
+
+/**
+ * Explicit St.Adjustment config for the content ScrollView.
+ * St.ScrollView sometimes leaves upper/page_size at 0 after we set child
+ * heights via style — without upper, wheel handlers clamp to 0 and the
+ * user can never reach the end of a long prompt.
+ *
+ * @param {number} entryHeightPx - full content height
+ * @param {number} viewportHeightPx - visible viewport height
+ * @param {number} [currentValue=0]
+ * @returns {{ lower: number, upper: number, page_size: number, step_increment: number, page_increment: number, value: number, maxValue: number }}
+ */
+function scrollAdjustmentConfig(entryHeightPx, viewportHeightPx, currentValue) {
+  var entry = Number(entryHeightPx);
+  var view = Number(viewportHeightPx);
+  if (!Number.isFinite(entry) || entry < 0) entry = 0;
+  if (!Number.isFinite(view) || view <= 0) view = 1;
+  entry = Math.floor(entry);
+  view = Math.floor(view);
+  var upper = Math.max(view, entry);
+  var page = Math.min(view, upper);
+  var maxValue = Math.max(0, upper - page);
+  var value = clampScrollValue(currentValue, 0, upper, page);
+  return {
+    lower: 0,
+    upper: upper,
+    page_size: page,
+    step_increment: 24,
+    page_increment: Math.max(24, page - 24),
+    value: value,
+    maxValue: maxValue,
+  };
+}
+
+/**
+ * True when a scroll delta would move the adjustment (else propagate to parent).
+ */
+function scrollDeltaMoves(value, delta, lower, upper, pageSize) {
+  var next = clampScrollValue(Number(value) + Number(delta), lower, upper, pageSize);
+  return next !== clampScrollValue(value, lower, upper, pageSize);
 }
 
 /**
@@ -963,9 +1219,13 @@ var PvCore = {
   shouldTrapTab: shouldTrapTab,
   dedupeHotkeySlots: dedupeHotkeySlots,
   assignHotkeySlot: assignHotkeySlot,
+  buildPromptCommit: buildPromptCommit,
   parsePromptsPayload: parsePromptsPayload,
   mergePromptsById: mergePromptsById,
   mergeUsageFromDisk: mergeUsageFromDisk,
+  LOCK: LOCK,
+  shouldWriteAfterLockAttempt: shouldWriteAfterLockAttempt,
+  shouldStealStaleLock: shouldStealStaleLock,
   isSafePromptId: isSafePromptId,
   isSafeTemplateVar: isSafeTemplateVar,
   isUsableDataDirPath: isUsableDataDirPath,
@@ -976,10 +1236,15 @@ var PvCore = {
   titleWrapWidth: titleWrapWidth,
   estimateTextHeight: estimateTextHeight,
   dialogViewportBudget: dialogViewportBudget,
+  dialogBodyMaxHeight: dialogBodyMaxHeight,
+  dialogSaveBarFitsOnScreen: dialogSaveBarFitsOnScreen,
+  monitorForPoint: monitorForPoint,
   dialogLayoutContext: dialogLayoutContext,
   dialogContentMetrics: dialogContentMetrics,
   dialogScrollDelta: dialogScrollDelta,
   clampScrollValue: clampScrollValue,
+  scrollAdjustmentConfig: scrollAdjustmentConfig,
+  scrollDeltaMoves: scrollDeltaMoves,
   toolbarLayoutMode: toolbarLayoutMode,
   toolbarButtons: toolbarButtons,
   toolbarRowsForMode: toolbarRowsForMode,
@@ -1005,3 +1270,4 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = PvCore;
 }
 /* Stryker restore all */
+/* pv-cache-bust: 1.9.7-monitor */

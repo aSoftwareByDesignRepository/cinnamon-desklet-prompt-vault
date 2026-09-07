@@ -5,8 +5,10 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import json
+import os
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -212,3 +214,33 @@ def test_dir_lock_serializes_two_usage_increments(tmp_path):
     assert errors == []
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["prompts"][0]["useCount"] == 2
+
+
+def test_fresh_lockdir_refuses_writer(tmp_path):
+    """CLI fail-closed: a lock held by a peer must not be overwritten."""
+    path = tmp_path / "prompts.json"
+    path.write_text('{"version":1,"prompts":[]}', encoding="utf-8")
+    lockdir = path.parent / "prompts.json.lockdir"
+    lockdir.mkdir(mode=0o700)
+    # Fresh mtime — must not steal within stale window.
+    raised = None
+    try:
+        with pvc._file_lock(path, True):
+            pass
+    except TimeoutError as exc:
+        raised = exc
+    assert raised is not None
+    assert lockdir.is_dir()
+
+
+def test_stale_lockdir_is_stolen(tmp_path):
+    path = tmp_path / "prompts.json"
+    path.write_text('{"version":1,"prompts":[]}', encoding="utf-8")
+    lockdir = path.parent / "prompts.json.lockdir"
+    lockdir.mkdir(mode=0o700)
+    old = time.time() - 30
+    os.utime(lockdir, (old, old))
+    with pvc._file_lock(path, True):
+        assert lockdir.is_dir()
+    # Released after context exits.
+    assert not lockdir.exists()

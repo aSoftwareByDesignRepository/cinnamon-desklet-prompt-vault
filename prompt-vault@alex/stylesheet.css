@@ -6,10 +6,11 @@
  *
  * Accessibility (WCAG 2.1 AA):
  *  - 1.4.3 Contrast (minimum): body text ≥ 4.5:1, large text ≥ 3:1 on the
- *    rgba(24,26,33) surface (all text colours below were checked).
+ *    rgba(24,26,33) surface. White-on-fill controls use #2f62c4 (≥4.5:1).
  *  - 1.4.11 Non-text contrast: focus rings and control borders ≥ 3:1.
  *  - 2.4.7 Focus visible: every interactive control gets a 2px #7fb0ff ring.
  *    Resting borders are also 2px so focus never shifts the layout (no jitter).
+ *  - 2.5.5 Target size (Atlas): primary icon/toolbar controls ≥ 44×44 CSS px.
  */
 
 /* ---- Root surface ------------------------------------------------------- */
@@ -45,7 +46,7 @@
 .prompt-vault-count-badge {
   font-size: 0.85em;
   color: #ffffff;
-  background-color: #3d7ae8;
+  background-color: #2f62c4;
   padding: 3px 12px;
   border-radius: 11px;
 }
@@ -63,7 +64,7 @@
   border: 2px solid rgba(255, 255, 255, 0.18);
   color: #f4f5f7;
   caret-color: #7fb0ff;
-  min-height: 24px;
+  min-height: 44px;
 }
 
 .prompt-vault-search:focus {
@@ -79,12 +80,12 @@
 
 .prompt-vault-chip {
   font-size: 0.88em;
-  padding: 6px 14px;
+  padding: 10px 14px;
   border-radius: 13px;
   color: #e7e9ee;
   background-color: rgba(255, 255, 255, 0.10);
   border: 2px solid transparent;
-  min-height: 28px;
+  min-height: 44px;
 }
 
 .prompt-vault-chip-more {
@@ -102,13 +103,13 @@
 }
 
 .prompt-vault-chip-active {
-  background-color: #4c8dff;
+  background-color: #2f62c4;
   color: #ffffff;
   font-weight: bold;
 }
 
 .prompt-vault-chip-active:hover {
-  background-color: #6ba4ff;
+  background-color: #3569cc;
 }
 
 .prompt-vault-chip-fav {
@@ -230,17 +231,17 @@
 }
 
 .prompt-vault-icon-btn {
-  padding: 6px;
+  padding: 10px;
   border-radius: 8px;
   color: #dde0e7;
   border: 2px solid transparent;
-  min-width: 32px;
-  min-height: 32px;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .prompt-vault-row-copy {
-  padding: 6px 10px;
-  min-height: 32px;
+  padding: 10px 12px;
+  min-height: 44px;
   min-width: 0;
   font-weight: bold;
 }
@@ -283,12 +284,12 @@
 
 .prompt-vault-toolbar-compact .prompt-vault-toolbar-btn {
   padding: 10px 12px;
-  min-height: 40px;
+  min-height: 44px;
 }
 
 .prompt-vault-toolbar-btn {
-  padding: 9px 10px;
-  min-height: 36px;
+  padding: 10px 12px;
+  min-height: 44px;
   border-radius: 10px;
   background-color: rgba(255, 255, 255, 0.09);
   border: 2px solid rgba(255, 255, 255, 0.14);
@@ -314,13 +315,13 @@
 }
 
 .prompt-vault-btn-primary {
-  background-color: #4c8dff;
-  border: 2px solid #4c8dff;
+  background-color: #2f62c4;
+  border: 2px solid #2f62c4;
   color: #ffffff;
   font-weight: bold;
   font-size: 0.95em;
-  min-height: 38px;
-  padding: 9px 12px;
+  min-height: 44px;
+  padding: 10px 14px;
 }
 
 .prompt-vault-btn-primary .prompt-vault-toolbar-label {
@@ -329,8 +330,8 @@
 }
 
 .prompt-vault-btn-primary:hover {
-  background-color: #6ba4ff;
-  border: 2px solid #6ba4ff;
+  background-color: #3569cc;
+  border: 2px solid #3569cc;
 }
 
 .prompt-vault-btn-primary:focus {
@@ -377,14 +378,14 @@
 }
 
 .prompt-vault-slot-chip-active {
-  background-color: #4c8dff;
-  border: 2px solid #4c8dff;
+  background-color: #2f62c4;
+  border: 2px solid #2f62c4;
   color: #ffffff;
 }
 
 .prompt-vault-slot-chip-active:hover {
-  background-color: #6ba4ff;
-  border: 2px solid #6ba4ff;
+  background-color: #3569cc;
+  border: 2px solid #3569cc;
 }
 
 .prompt-vault-slot-chip-active:focus {
@@ -500,15 +501,16 @@
 
 .prompt-vault-section-title {
   font-weight: bold;
-  font-size: 0.9em;
-  color: #9cc0ff;
-  padding: 10px 0 4px 0;
+  font-size: 0.92em;
+  color: #c6d8ff;
+  padding: 8px 0 2px 0;
   border-top: 1px solid rgba(255, 255, 255, 0.10);
 }
 
-.prompt-vault-edit-form > .prompt-vault-section-title:first-child {
+.prompt-vault-edit-form > .prompt-vault-section-title:first-child,
+.prompt-vault-dialog-body > .prompt-vault-dialog-title + .prompt-vault-section-title {
   border-top: none;
-  padding-top: 0;
+  padding-top: 4px;
 }
 
 .prompt-vault-edit-meta {
@@ -562,27 +564,36 @@
   spacing: 10px;
 }
 
+.prompt-vault-dialog-body-scroll {
+  padding: 0;
+}
+
+.prompt-vault-dialog-body {
+  spacing: 8px;
+  padding: 2px 4px 8px 2px;
+}
+
 .prompt-vault-dialog-title {
   font-weight: bold;
-  font-size: 1.15em;
+  font-size: 1.2em;
   color: #ffffff;
-  padding-bottom: 6px;
+  padding-bottom: 2px;
 }
 
 .prompt-vault-dialog-slot-title {
-  padding-top: 4px;
-  padding-bottom: 0;
+  padding-top: 8px;
 }
 
 .prompt-vault-dialog-slot-hint {
   padding-top: 0;
-  padding-bottom: 4px;
-  line-height: 1.4;
+  padding-bottom: 2px;
+  line-height: 1.35;
+  color: #d0d5de;
 }
 
 .prompt-vault-dialog-slot-grid {
-  spacing: 8px;
-  padding-bottom: 8px;
+  spacing: 6px;
+  padding-bottom: 4px;
 }
 
 .prompt-vault-dialog-slot-row {
@@ -591,8 +602,9 @@
 
 .prompt-vault-dialog-slot-chip {
   min-width: 0;
-  padding: 5px 8px;
-  font-size: 0.85em;
+  min-height: 36px;
+  padding: 6px 8px;
+  font-size: 0.88em;
 }
 
 .prompt-vault-dialog-scroll {
@@ -602,10 +614,23 @@
   padding: 4px;
 }
 
+.prompt-vault-dialog-footer-hint {
+  font-size: 0.8em;
+  color: #a4aab6;
+  padding: 4px 2px 0 2px;
+}
+
 .prompt-vault-edit-dialog .prompt-vault-input {
   background-color: rgba(255, 255, 255, 0.10);
   border: 2px solid rgba(255, 255, 255, 0.22);
   color: #f4f5f7;
+  min-height: 40px;
+  padding: 8px 10px;
+}
+
+.prompt-vault-edit-dialog .prompt-vault-input:focus {
+  border: 2px solid #7fb0ff;
+  background-color: rgba(127, 176, 255, 0.14);
 }
 
 .prompt-vault-edit-dialog .prompt-vault-textarea {

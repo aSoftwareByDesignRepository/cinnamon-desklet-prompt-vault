@@ -68,15 +68,51 @@ let LIMITS = {
 
 function _ensureCore(metadata) {
   if (!metadata || !metadata.path) throw new Error("Prompt Vault: missing metadata.path");
-  // GJS keeps imported modules across ReloadXlet. Drop the cached pv_core so
-  // new helpers (store limits, safe ids) exist after an update.
+
+  // CRITICAL: native `imports.pv_core` is cached by GJS forever for a given
+  // module name — `delete imports.pv_core` does NOT re-read the file from disk.
+  // After an update/ReloadXlet the desklet would keep stale dialog geometry,
+  // lock helpers, etc. Cinnamon's requireModule reloads when file size changes
+  // and we unload the prior module index so content edits always apply.
+  let mod = null;
+  const corePath = GLib.build_filenamev([metadata.path, "pv_core.js"]);
   try {
-    delete imports.pv_core;
-  } catch (e) {
-    /* ignore */
+    const fileUtils = imports.misc.fileUtils;
+    if (fileUtils && typeof fileUtils.requireModule === "function") {
+      try {
+        if (typeof fileUtils.findModuleIndex === "function" && typeof fileUtils.unloadModule === "function") {
+          const idx = fileUtils.findModuleIndex(corePath);
+          if (idx > -1) fileUtils.unloadModule(idx);
+        }
+      } catch (eUnload) {
+        /* ignore */
+      }
+      mod = fileUtils.requireModule(corePath, metadata.path, metadata, "desklet");
+    }
+  } catch (eReq) {
+    global.logWarning(`[Prompt Vault] requireModule(pv_core) failed: ${eReq}`);
   }
-  imports.searchPath.unshift(metadata.path);
-  PvCore = imports.pv_core;
+
+  if (!mod) {
+    try {
+      delete imports.pv_core;
+    } catch (e) {
+      /* ignore */
+    }
+    imports.searchPath.unshift(metadata.path);
+    mod = imports.pv_core;
+  }
+
+  // requireModule returns module.exports (= PvCore object). Native importer
+  // returns the module namespace (same bindings at top level).
+  if (mod && mod.PvCore && mod.PvCore.DATA_VERSION != null && mod.DATA_VERSION == null) {
+    mod = mod.PvCore;
+  }
+  if (!mod || mod.DATA_VERSION == null) {
+    throw new Error("Prompt Vault: pv_core.js failed to load");
+  }
+
+  PvCore = mod;
   DATA_VERSION = PvCore.DATA_VERSION;
   LIMITS = PvCore.LIMITS;
   return PvCore;
@@ -232,17 +268,44 @@ class PromptEditDialog {
     const layout = this._dialog.contentLayout;
     layout.style = `width: ${this._innerW + 48}px;`;
 
-    layout.add(
+    // Body scroll: every field lives here. Cancel/Save stay on ModalDialog's
+    // buttonLayout below contentLayout — they must never scroll off-screen.
+    this._bodyScroll = new St.ScrollView({
+      style_class: "prompt-vault-dialog-body-scroll",
+      clip_to_allocation: true,
+    });
+    this._bodyScroll.set_policy(St.PolicyType.NEVER, St.PolicyType.AUTOMATIC);
+    this._bodyInner = new St.BoxLayout({
+      vertical: true,
+      style_class: "prompt-vault-dialog-body",
+    });
+    this._bodyScroll.add_actor(this._bodyInner);
+    layout.add(this._bodyScroll, { x_fill: true, expand: true });
+
+    const add = (actor, opts) => {
+      this._bodyInner.add(actor, opts || { x_fill: true });
+      return actor;
+    };
+
+    add(
       new St.Label({
         text: this._existing ? _("Edit prompt") : _("New prompt"),
         style_class: "prompt-vault-dialog-title",
-      }),
-      { x_fill: true }
+      })
+    );
+
+    add(
+      new St.Label({
+        text: _("Details"),
+        style_class: "prompt-vault-section-title",
+      })
     );
 
     const mkField = (labelText, hintText) => {
       const box = new St.BoxLayout({ vertical: true, style_class: "prompt-vault-field" });
-      box.add(new St.Label({ text: labelText, style_class: "prompt-vault-field-label" }), { x_fill: true });
+      box.add(new St.Label({ text: labelText, style_class: "prompt-vault-field-label" }), {
+        x_fill: true,
+      });
       const entry = new St.Entry({
         style_class: "prompt-vault-input",
         can_focus: true,
@@ -254,7 +317,7 @@ class PromptEditDialog {
         /* ignore */
       }
       box.add(entry, { x_fill: true });
-      layout.add(box, { x_fill: true });
+      add(box);
       return entry;
     };
 
@@ -263,27 +326,24 @@ class PromptEditDialog {
     this._tagsEntry = mkField(_("Tags"), _("Comma-separated"));
     this._notesEntry = mkField(_("Notes"), _("Optional — not copied"));
 
-    const slotTitle = new St.Label({
-      text: _("Shortcut slot"),
-      style_class: "prompt-vault-section-title prompt-vault-dialog-slot-title",
-    });
-    new Tooltips.Tooltip(
-      slotTitle,
-      HOTKEY_COMBO_LABEL +
-        "1–9 pastes this prompt into the focused field after installing shortcuts from the desklet toolbar. Also copies to clipboard. Raw text (no {{placeholder}} fill)."
+    add(
+      new St.Label({
+        text: _("Shortcut (optional)"),
+        style_class: "prompt-vault-section-title prompt-vault-dialog-slot-title",
+      })
     );
-    layout.add(slotTitle, { x_fill: true });
 
     const slotHint = new St.Label({
-      text:
-        _("Optional. Pick 1–9 for") +
-        " " +
-        HOTKEY_COMBO_LABEL +
-        _("N paste, or None."),
+      text: _("Pick None or 1–9. After installing Shortcuts, Super+Ctrl+number pastes this prompt."),
       style_class: "prompt-vault-hint prompt-vault-dialog-slot-hint",
     });
     slotHint.clutter_text.line_wrap = true;
-    layout.add(slotHint, { x_fill: true });
+    add(slotHint);
+    new Tooltips.Tooltip(
+      slotHint,
+      HOTKEY_COMBO_LABEL +
+        "1–9 pastes into the focused field. Also copies to the clipboard. Raw text (no {{placeholder}} fill)."
+    );
 
     this._selectedSlot = 0;
     this._slotChips = [];
@@ -307,15 +367,31 @@ class PromptEditDialog {
       this._slotChips.push(chip);
       return chip;
     };
-    const slotGrid = new St.BoxLayout({ vertical: true, style_class: "prompt-vault-dialog-slot-grid" });
-    const slotRowA = new St.BoxLayout({ vertical: false, style_class: "prompt-vault-dialog-slot-row" });
-    const slotRowB = new St.BoxLayout({ vertical: false, style_class: "prompt-vault-dialog-slot-row" });
+    const slotGrid = new St.BoxLayout({
+      vertical: true,
+      style_class: "prompt-vault-dialog-slot-grid",
+    });
+    const slotRowA = new St.BoxLayout({
+      vertical: false,
+      style_class: "prompt-vault-dialog-slot-row",
+    });
+    const slotRowB = new St.BoxLayout({
+      vertical: false,
+      style_class: "prompt-vault-dialog-slot-row",
+    });
     mkSlotChip(slotRowA, _("None"), 0);
     for (let s = 1; s <= 5; s++) mkSlotChip(slotRowA, String(s), s);
     for (let s = 6; s <= 9; s++) mkSlotChip(slotRowB, String(s), s);
     slotGrid.add(slotRowA, { x_fill: true });
     slotGrid.add(slotRowB, { x_fill: true });
-    layout.add(slotGrid, { x_fill: true });
+    add(slotGrid);
+
+    add(
+      new St.Label({
+        text: _("Prompt text"),
+        style_class: "prompt-vault-section-title",
+      })
+    );
 
     const labelRow = new St.BoxLayout({ vertical: false });
     labelRow.add(
@@ -324,7 +400,7 @@ class PromptEditDialog {
     );
     this._charCount = new St.Label({ text: "", style_class: "prompt-vault-charcount" });
     labelRow.add(this._charCount, { expand: false });
-    layout.add(labelRow, { x_fill: true });
+    add(labelRow);
 
     this._scroll = new St.ScrollView({
       style_class: "prompt-vault-dialog-scroll",
@@ -336,22 +412,19 @@ class PromptEditDialog {
     this._scrollInner = new St.BoxLayout({ vertical: true });
     this._scroll.add_actor(this._scrollInner);
     this._scroll.connect("scroll-event", (_a, event) => this._onContentScroll(event));
-    layout.add(this._scroll, { x_fill: true, expand: true });
+    add(this._scroll, { x_fill: true, expand: false });
 
-    // Scroll hint — visible when content is taller than the viewport.
     this._scrollHint = new St.Label({
       text: "",
       style_class: "prompt-vault-scroll-hint",
     });
     this._scrollHint.hide();
-    layout.add(this._scrollHint, { x_fill: true });
+    add(this._scrollHint);
 
     this._contentEntry = new St.Entry({
       style_class: "prompt-vault-input prompt-vault-textarea",
       can_focus: true,
-      hint_text: _("Type your prompt here — scroll to see all of it"),
-      // Do NOT clip the entry: clipping hides overflow text and makes long
-      // prompts look truncated even when the ScrollView could scroll them.
+      hint_text: _("Type your prompt here — scroll inside this box for long text"),
       clip_to_allocation: false,
     });
     _configureMultilineEntry(this._contentEntry);
@@ -365,8 +438,6 @@ class PromptEditDialog {
       this._charCount.set_text(`${this._contentEntry.get_text().length} ${_("chars")}`);
       this._syncContentLayout();
     });
-    // St.Entry eats wheel events while focused — forward them to the ScrollView
-    // so long prompts stay reachable with the mouse wheel / touchpad.
     this._contentEntry.connect("scroll-event", (_a, event) => this._onContentScroll(event));
     this._contentEntry.clutter_text.connect("scroll-event", (_a, event) =>
       this._onContentScroll(event)
@@ -375,12 +446,20 @@ class PromptEditDialog {
     this._errorLabel = new St.Label({ text: "", style_class: "prompt-vault-panel-error" });
     this._errorLabel.clutter_text.line_wrap = true;
     this._errorLabel.hide();
-    layout.add(this._errorLabel, { x_fill: true });
+    add(this._errorLabel);
 
-    layout.add(
+    add(
       new St.Label({
         text: _("Tab between fields · Ctrl+Enter to save · Esc to cancel"),
         style_class: "prompt-vault-kbd-hint",
+      })
+    );
+
+    // Always-visible footer note (outside the body scroll) so users know Save is below.
+    layout.add(
+      new St.Label({
+        text: _("Cancel and Save stay at the bottom — scroll the form if you need to."),
+        style_class: "prompt-vault-dialog-footer-hint",
       }),
       { x_fill: true }
     );
@@ -463,8 +542,25 @@ class PromptEditDialog {
 
   _onContentScroll(event) {
     if (!this._scroll) return Clutter.EVENT_PROPAGATE;
+    // Body-scroll fallback: never steal the wheel — outer body must move.
+    if (this._contentBodyFallback) return Clutter.EVENT_PROPAGATE;
     try {
       const adj = this._scroll.vscroll.adjustment;
+      // If layout left upper/page at 0, repair before handling the wheel.
+      if (
+        (!Number(adj.upper) || !Number(adj.page_size)) &&
+        this._viewportH &&
+        this._contentEntry
+      ) {
+        this._finalizeScrollAdjustment({
+          viewportHeight: this._viewportH,
+          entryHeight: Math.max(
+            this._viewportH,
+            Number(this._wantedEntryHeight) || 0,
+            Number(this._contentEntry.height) || this._viewportH
+          ),
+        });
+      }
       let direction = "";
       let smoothDy = 0;
       const dir = event.get_scroll_direction();
@@ -479,6 +575,12 @@ class PromptEditDialog {
       }
       const delta = PvCore.dialogScrollDelta(direction, adj.step_increment, smoothDy);
       if (!delta) return Clutter.EVENT_PROPAGATE;
+      const moves =
+        typeof PvCore.scrollDeltaMoves === "function"
+          ? PvCore.scrollDeltaMoves(adj.value, delta, adj.lower, adj.upper, adj.page_size)
+          : true;
+      // At the end/start — do not swallow the event; let the body ScrollView move.
+      if (!moves) return Clutter.EVENT_PROPAGATE;
       adj.value = PvCore.clampScrollValue(
         adj.value + delta,
         adj.lower,
@@ -491,13 +593,280 @@ class PromptEditDialog {
     }
   }
 
+  _finalizeScrollAdjustment(m) {
+    if (!this._scroll || !this._scroll.vscroll || !m) return;
+    try {
+      const adj = this._scroll.vscroll.adjustment;
+      const entryH = Math.max(
+        Number(m.entryHeight) || 0,
+        Number(this._contentEntry && this._contentEntry.height) || 0,
+        Number(this._scrollInner && this._scrollInner.height) || 0
+      );
+      const viewH = Math.max(1, Number(m.viewportHeight) || this._viewportH || 1);
+      const cfg =
+        typeof PvCore.scrollAdjustmentConfig === "function"
+          ? PvCore.scrollAdjustmentConfig(entryH, viewH, adj.value)
+          : {
+              lower: 0,
+              upper: Math.max(viewH, entryH),
+              page_size: viewH,
+              step_increment: 24,
+              page_increment: Math.max(24, viewH - 24),
+              value: 0,
+              maxValue: Math.max(0, Math.max(viewH, entryH) - viewH),
+            };
+
+      // Prefer GObject set_values when available (survives some St allocate passes).
+      try {
+        if (typeof adj.set_values === "function") {
+          adj.set_values(
+            cfg.value,
+            cfg.lower,
+            cfg.upper,
+            cfg.step_increment,
+            cfg.page_increment,
+            cfg.page_size
+          );
+        } else {
+          adj.lower = cfg.lower;
+          adj.upper = cfg.upper;
+          adj.page_size = cfg.page_size;
+          adj.step_increment = cfg.step_increment;
+          adj.page_increment = cfg.page_increment;
+          adj.value = cfg.value;
+        }
+      } catch (eSet) {
+        adj.upper = cfg.upper;
+        adj.page_size = cfg.page_size;
+        adj.step_increment = cfg.step_increment;
+        adj.value = cfg.value;
+      }
+
+      this._wantedScroll = cfg;
+
+      // Inner adj is unreliable on St.ScrollView (upper often collapses to
+      // page_size). Long prompts always use body-scroll fallback.
+      if (m.needsScroll || this._contentBodyFallback) {
+        this._enableBodyScrollContentFallback(
+          Math.max(Number(m.entryHeight) || 0, entryH)
+        );
+      } else {
+        this._contentBodyFallback = false;
+      }
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  _enableBodyScrollContentFallback(entryHeight) {
+    if (!this._scroll) return;
+    const h = Math.max(Number(entryHeight) || 0, Number(this._viewportH) || 0);
+    if (h < 1) return;
+    this._contentBodyFallback = true;
+    this._wantedEntryHeight = h;
+    try {
+      // Un-cap: full text height so the outer body ScrollView can reach the end.
+      this._scroll.style = `height: ${h}px; max-height: ${h}px; min-height: ${h}px;`;
+      try {
+        this._scroll.set_height(h);
+      } catch (eH) {
+        /* ignore */
+      }
+      this._scrollInner.style =
+        `width: ${this._innerW || 480}px; min-width: ${this._innerW || 480}px; ` +
+        `min-height: ${h}px; height: ${h}px;`;
+      try {
+        this._scrollInner.set_height(h);
+      } catch (eI) {
+        /* ignore */
+      }
+      try {
+        this._contentEntry.set_height(h);
+      } catch (eC) {
+        /* ignore */
+      }
+      this._scroll.set_policy(St.PolicyType.NEVER, St.PolicyType.NEVER);
+      if (this._scrollHint) {
+        const chars =
+          (this._contentEntry && this._contentEntry.get_text
+            ? this._contentEntry.get_text().length
+            : 0) || 0;
+        this._scrollHint.set_text(
+          _("Scroll the form to see the full prompt — Save stays at the bottom.") +
+            (chars ? ` · ${chars} ${_("chars")}` : "")
+        );
+        this._scrollHint.show();
+      }
+      this._syncBodyScrollAdjustment();
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  _syncBodyScrollAdjustment() {
+    if (!this._bodyScroll || !this._bodyInner || !this._bodyScroll.vscroll) return;
+    try {
+      const adj = this._bodyScroll.vscroll.adjustment;
+      let contentH = 0;
+      try {
+        const [, pref] = this._bodyInner.get_preferred_height(this._innerW || -1);
+        contentH = Number(pref) || 0;
+      } catch (e0) {
+        /* ignore */
+      }
+      // Prefer explicit entry height when St preferred-height collapses to the
+      // clipped viewport (common with nested ScrollViews).
+      const entryH = Math.max(
+        Number(this._wantedEntryHeight) || 0,
+        Number(this._scroll && this._scroll.height) || 0,
+        Number(this._contentEntry && this._contentEntry.height) || 0
+      );
+      // Chrome above the prompt box (title, details, shortcut, labels, hint).
+      const chromeH = Math.max(
+        180,
+        (Number(this._bodyInner.height) || 0) - (Number(this._scroll && this._scroll.height) || 0)
+      );
+      contentH = Math.max(
+        contentH,
+        Number(this._bodyInner.height) || 0,
+        entryH > 0 ? entryH + chromeH : 0
+      );
+      // Cap the body viewport to bodyMax so content taller than the dialog scrolls.
+      let viewH = Number(this._bodyMaxH) || 0;
+      if (viewH < 1) viewH = Number(this._bodyScroll.height) || contentH || 1;
+      try {
+        this._bodyScroll.style = `max-height: ${viewH}px; height: ${Math.min(viewH, Math.max(contentH, 1))}px;`;
+        this._bodyScroll.set_height(Math.min(viewH, Math.max(contentH, 1)));
+      } catch (eView) {
+        /* ignore */
+      }
+      try {
+        this._bodyInner.set_height(contentH);
+      } catch (eInner) {
+        /* ignore */
+      }
+      // When content exceeds the body viewport, page_size must be the viewport,
+      // not the full content height (St often reports height == content).
+      const pageH = Math.min(viewH, Math.max(contentH, 1));
+      const cfg =
+        typeof PvCore.scrollAdjustmentConfig === "function"
+          ? PvCore.scrollAdjustmentConfig(contentH, pageH, adj.value)
+          : null;
+      if (!cfg) return;
+      this._wantedBodyScroll = cfg;
+      if (typeof adj.set_values === "function") {
+        adj.set_values(
+          cfg.value,
+          cfg.lower,
+          cfg.upper,
+          cfg.step_increment,
+          cfg.page_increment,
+          cfg.page_size
+        );
+      } else {
+        adj.lower = cfg.lower;
+        adj.upper = cfg.upper;
+        adj.page_size = cfg.page_size;
+        adj.step_increment = cfg.step_increment;
+        adj.page_increment = cfg.page_increment;
+        adj.value = cfg.value;
+      }
+      try {
+        this._bodyScroll.set_policy(
+          St.PolicyType.NEVER,
+          cfg.maxValue > 0 ? St.PolicyType.ALWAYS : St.PolicyType.AUTOMATIC
+        );
+      } catch (ePol) {
+        /* ignore */
+      }
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  /**
+   * Monitor that hosts the desklet (not always primary). Using primary height
+   * on a shorter secondary screen pushes Cancel/Save below the visible edge.
+   */
+  _layoutMonitor() {
+    try {
+      const lm = Main.layoutManager;
+      const mons = lm.monitors || [];
+      let point = { x: 0, y: 0 };
+      try {
+        const [dx, dy] = this._desklet.actor.get_transformed_position();
+        point = { x: dx, y: dy };
+      } catch (ePos) {
+        try {
+          const [px, py] = global.get_pointer();
+          point = { x: px, y: py };
+        } catch (ePtr) {
+          /* ignore */
+        }
+      }
+      if (typeof PvCore.monitorForPoint === "function") {
+        const hit = PvCore.monitorForPoint(mons, point, lm.primaryMonitor);
+        if (hit) return hit;
+      }
+      if (typeof lm.findMonitorForActor === "function" && this._desklet.actor) {
+        const m = lm.findMonitorForActor(this._desklet.actor);
+        if (m) return m;
+      }
+      return lm.primaryMonitor || mons[0];
+    } catch (e) {
+      try {
+        return Main.layoutManager.primaryMonitor;
+      } catch (e2) {
+        return { x: 0, y: 0, width: 1920, height: 1080 };
+      }
+    }
+  }
+
+  _layoutMonitorIndex() {
+    try {
+      const mon = this._layoutMonitor();
+      const mons = Main.layoutManager.monitors || [];
+      for (let i = 0; i < mons.length; i++) {
+        if (mons[i] === mon) return i;
+      }
+      for (let j = 0; j < mons.length; j++) {
+        const m = mons[j];
+        if (m && m.x === mon.x && m.y === mon.y && m.width === mon.width && m.height === mon.height) {
+          return j;
+        }
+      }
+    } catch (e) {
+      /* ignore */
+    }
+    try {
+      return global.display.get_current_monitor();
+    } catch (e2) {
+      return 0;
+    }
+  }
+
+  _pinDialogToLayoutMonitor() {
+    try {
+      const idx = this._layoutMonitorIndex();
+      if (this._dialog && this._dialog._monitorConstraint) {
+        this._dialog._monitorConstraint.index = idx;
+      }
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
   _dialogLayoutOpts() {
     let screenW = 1920;
     let screenH = 1080;
     try {
-      const mon = Main.layoutManager.primaryMonitor;
+      // CRITICAL: use the desklet's monitor, not primary — second screens are
+      // often shorter (e.g. 1080 vs primary 1600) and Save falls off-screen.
+      const mon = this._layoutMonitor();
       screenW = mon.width;
       screenH = mon.height;
+      this._layoutScreenH = screenH;
+      this._layoutScreenW = screenW;
     } catch (e) {
       /* ignore */
     }
@@ -505,25 +874,24 @@ class PromptEditDialog {
       panelWidth: Number(this._desklet.panel_width) || 0,
     });
     this._innerW = ctx.dialogWidth;
+    this._bodyMaxH = ctx.bodyMaxHeight;
     try {
       this._dialog.contentLayout.style = `width: ${this._innerW + 48}px;`;
     } catch (e2) {
       /* ignore */
     }
-    return ctx;
-  }
-
-  _finalizeScrollAdjustment(m) {
-    if (!this._scroll || !this._scroll.vscroll) return;
     try {
-      const adj = this._scroll.vscroll.adjustment;
-      adj.step_increment = 24;
-      adj.page_size = m.viewportHeight;
-      const maxVal = Math.max(0, m.entryHeight - m.viewportHeight);
-      if (adj.value > maxVal) adj.value = maxVal;
-    } catch (e) {
+      if (this._bodyScroll) {
+        // Cap to host-monitor budget — never use primary height on a shorter screen.
+        this._bodyScroll.style = `max-height: ${ctx.bodyMaxHeight}px;`;
+      }
+      if (this._bodyInner) {
+        this._bodyInner.style = `width: ${this._innerW}px; max-width: ${this._innerW}px;`;
+      }
+    } catch (e3) {
       /* ignore */
     }
+    return ctx;
   }
 
   _syncContentLayout() {
@@ -537,8 +905,6 @@ class PromptEditDialog {
         maxViewport: ctx.maxViewport,
         minViewport: ctx.minViewport,
       });
-      // Measure unconstrained preferred height. Fixed ClutterText heights poison
-      // get_preferred_height and make long prompts look truncated.
       try {
         ct.set_height(-1);
       } catch (e0) {
@@ -555,8 +921,24 @@ class PromptEditDialog {
         /* ignore */
       }
       ct.set_line_wrap(true);
-      // line_wrap_width is the ONLY ClutterText API that wants Pango units.
-      ct.set_line_wrap_width(probe.textWidth * Pango.SCALE);
+      // ClutterText dropped set_line_wrap_width; wrap width follows actor width.
+      try {
+        if (typeof ct.set_line_wrap_width === "function") {
+          ct.set_line_wrap_width(probe.textWidth * Pango.SCALE);
+        }
+      } catch (eWrap) {
+        /* ignore */
+      }
+      try {
+        this._contentEntry.set_width(probe.textWidth);
+      } catch (eW) {
+        /* ignore */
+      }
+      try {
+        ct.set_width(probe.textWidth);
+      } catch (eCw) {
+        /* ignore */
+      }
       let prefH = 0;
       try {
         const [, h] = ct.get_preferred_height(probe.textWidth);
@@ -572,44 +954,71 @@ class PromptEditDialog {
         isEmpty: text.length === 0,
       });
       this._viewportH = m.viewportHeight;
-      this._scroll.style =
-        `height: ${m.viewportHeight}px; max-height: ${m.viewportHeight}px; min-height: ${m.viewportHeight}px;`;
-      this._scrollInner.style =
-        `width: ${m.innerWidth}px; min-width: ${m.innerWidth}px; min-height: ${m.entryHeight}px; height: ${m.entryHeight}px;`;
-      // Grow the Entry to the full text height so nothing is clipped; the
-      // ScrollView viewport stays capped and scrolls when needsScroll is true.
-      this._contentEntry.set_height(m.entryHeight);
-      // NEVER set ct.set_height — that breaks subsequent preferred-height reads.
-      if (this._scrollHint) {
-        if (m.needsScroll) {
-          const chars = text.length;
-          this._scrollHint.set_text(
-            _("Scroll inside the box to see the full prompt") +
-              ` · ${chars} ${_("chars")}`
-          );
-          this._scrollHint.show();
-        } else {
+      // Long prompts: skip the broken inner St.ScrollView range entirely.
+      // Grow the prompt box to full text height and scroll via the outer body
+      // ScrollView so the end of the prompt (and Save outside the body) stay reachable.
+      if (m.needsScroll) {
+        this._enableBodyScrollContentFallback(m.entryHeight);
+      } else {
+        this._contentBodyFallback = false;
+        this._scroll.style =
+          `height: ${m.viewportHeight}px; max-height: ${m.viewportHeight}px; min-height: ${m.viewportHeight}px;`;
+        try {
+          this._scroll.set_height(m.viewportHeight);
+        } catch (eH) {
+          /* ignore */
+        }
+        this._scrollInner.style =
+          `width: ${m.innerWidth}px; min-width: ${m.innerWidth}px; min-height: ${m.entryHeight}px; height: ${m.entryHeight}px;`;
+        try {
+          this._scrollInner.set_height(m.entryHeight);
+        } catch (eInner) {
+          /* ignore */
+        }
+        this._contentEntry.set_height(m.entryHeight);
+        try {
+          this._scroll.set_policy(St.PolicyType.NEVER, St.PolicyType.NEVER);
+        } catch (e3) {
+          /* ignore */
+        }
+        if (this._scrollHint) {
           this._scrollHint.set_text("");
           this._scrollHint.hide();
         }
       }
-      try {
-        this._scroll.set_policy(
-          St.PolicyType.NEVER,
-          m.needsScroll ? St.PolicyType.ALWAYS : St.PolicyType.NEVER
-        );
-      } catch (e3) {
-        /* ignore */
-      }
       this._scrollInner.queue_relayout();
       this._scroll.queue_relayout();
+      if (this._bodyScroll) this._bodyScroll.queue_relayout();
+      this._finalizeScrollAdjustment(m);
+      this._syncBodyScrollAdjustment();
       Mainloop.timeout_add(50, () => {
         if (!this._alive) return GLib.SOURCE_REMOVE;
+        if (m.needsScroll) this._enableBodyScrollContentFallback(m.entryHeight);
         this._finalizeScrollAdjustment(m);
+        this._syncBodyScrollAdjustment();
+        return GLib.SOURCE_REMOVE;
+      });
+      Mainloop.timeout_add(120, () => {
+        if (!this._alive) return GLib.SOURCE_REMOVE;
+        if (m.needsScroll) this._enableBodyScrollContentFallback(m.entryHeight);
+        this._finalizeScrollAdjustment(m);
+        this._syncBodyScrollAdjustment();
+        return GLib.SOURCE_REMOVE;
+      });
+      Mainloop.timeout_add(250, () => {
+        if (!this._alive) return GLib.SOURCE_REMOVE;
+        if (m.needsScroll) this._enableBodyScrollContentFallback(m.entryHeight);
+        this._finalizeScrollAdjustment(m);
+        this._syncBodyScrollAdjustment();
         return GLib.SOURCE_REMOVE;
       });
     } catch (e) {
-      /* ignore */
+      this._syncLayoutError = String(e);
+      try {
+        global.logError(`[Prompt Vault] _syncContentLayout: ${e}`);
+      } catch (eLog) {
+        /* ignore */
+      }
     }
   }
 
@@ -648,6 +1057,10 @@ class PromptEditDialog {
       })
     ) {
       this.close();
+    } else {
+      this._setError(
+        _("Could not save — the vault may be locked or unwritable. Try again in a moment.")
+      );
     }
   }
 
@@ -661,6 +1074,24 @@ class PromptEditDialog {
     this._contentEntry.set_text(ex ? ex.content : "");
     this._charCount.set_text(`${this._contentEntry.get_text().length} ${_("chars")}`);
     this._setError("");
+    // Pin before open; ModalDialog._fadeOpen also sets current monitor — we
+    // re-pin on opened so the desklet's shorter secondary screen wins.
+    this._pinDialogToLayoutMonitor();
+    this._dialogLayoutOpts();
+    try {
+      this._openedId = this._dialog.connect("opened", () => {
+        try {
+          this._dialog.disconnect(this._openedId);
+        } catch (eD) {
+          /* ignore */
+        }
+        this._openedId = 0;
+        this._pinDialogToLayoutMonitor();
+        this._syncContentLayout();
+      });
+    } catch (eConn) {
+      /* ignore */
+    }
     this._dialog.open();
     this._scheduleContentLayoutSync();
   }
@@ -1132,7 +1563,15 @@ class PromptVaultDesklet extends Desklet.Desklet {
   _acquireDataLock() {
     const dir = GLib.build_filenamev([this._getDataDir(), "prompts.json.lockdir"]);
     const file = Gio.File.new_for_path(dir);
-    const deadline = GLib.get_monotonic_time() + 5 * 1000 * 1000;
+    const waitSec =
+      PvCore && PvCore.LOCK && Number.isFinite(Number(PvCore.LOCK.waitSeconds))
+        ? Number(PvCore.LOCK.waitSeconds)
+        : 5;
+    const staleSec =
+      PvCore && PvCore.LOCK && Number.isFinite(Number(PvCore.LOCK.staleSeconds))
+        ? Number(PvCore.LOCK.staleSeconds)
+        : 10;
+    const deadline = GLib.get_monotonic_time() + waitSec * 1000 * 1000;
     while (GLib.get_monotonic_time() < deadline) {
       try {
         file.make_directory(null);
@@ -1141,7 +1580,36 @@ class PromptVaultDesklet extends Desklet.Desklet {
         GLib.usleep(25000);
       }
     }
-    global.logWarning("[Prompt Vault] Could not acquire data lock; saving anyway");
+    // Match CLI: steal only a clearly stale lockdir left by a crashed peer.
+    try {
+      if (file.query_exists(null)) {
+        const info = file.query_info("time::modified", Gio.FileQueryInfoFlags.NONE, null);
+        const mtime = info.get_attribute_uint64("time::modified");
+        const age = Math.floor(Date.now() / 1000) - Number(mtime);
+        const steal =
+          typeof PvCore.shouldStealStaleLock === "function"
+            ? PvCore.shouldStealStaleLock(age, staleSec)
+            : age > staleSec;
+        if (steal) {
+          try {
+            file.delete(null);
+          } catch (e) {
+            /* busy */
+          }
+          try {
+            file.make_directory(null);
+            global.logWarning(
+              "[Prompt Vault] Removed stale data lock (age " + age + "s) and acquired a new one"
+            );
+            return dir;
+          } catch (e) {
+            /* peer re-acquired */
+          }
+        }
+      }
+    } catch (e) {
+      /* query failed — fall through to refuse */
+    }
     return null;
   }
 
@@ -1156,6 +1624,15 @@ class PromptVaultDesklet extends Desklet.Desklet {
 
   _saveData({ backup = false } = {}) {
     const lockDir = this._acquireDataLock();
+    const mayWrite =
+      typeof PvCore.shouldWriteAfterLockAttempt === "function"
+        ? PvCore.shouldWriteAfterLockAttempt(!!lockDir)
+        : !!lockDir;
+    if (!mayWrite) {
+      global.logWarning("[Prompt Vault] Could not acquire data lock; refusing save");
+      this._setStatus(_("Could not lock the vault — try again in a moment."), true);
+      return false;
+    }
     try {
       this._ensureDataDir();
       const path = this._getPromptsPath();
@@ -2330,6 +2807,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
       new St.Label({ text: prompt.title, style_class: "prompt-vault-row-title" })
     );
     title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+    new Tooltips.Tooltip(title, prompt.title);
     body.add(title, { x_fill: true, expand: false });
 
     if (prompt.hotkeySlot) {
@@ -2354,6 +2832,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
       new St.Label({ text: prompt.category, style_class: "prompt-vault-category" })
     );
     cat.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+    new Tooltips.Tooltip(cat, prompt.category);
     chips.add(cat, { expand: false, y_align: St.Align.MIDDLE, y_fill: false });
 
     if (this.show_tags && prompt.tags.length) {
@@ -2367,18 +2846,18 @@ class PromptVaultDesklet extends Desklet.Desklet {
           })
         );
         chip.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        new Tooltips.Tooltip(chip, "#" + tag);
         chips.add(chip, { expand: false, y_align: St.Align.MIDDLE, y_fill: false });
       }
       if (prompt.tags.length > maxTags) {
-        chips.add(
-          passthroughLabel(
-            new St.Label({
-              text: "+" + (prompt.tags.length - maxTags),
-              style_class: "prompt-vault-tag-chip",
-            })
-          ),
-          { expand: false, y_align: St.Align.MIDDLE, y_fill: false }
+        const plusChip = passthroughLabel(
+          new St.Label({
+            text: "+" + (prompt.tags.length - maxTags),
+            style_class: "prompt-vault-tag-chip",
+          })
         );
+        new Tooltips.Tooltip(plusChip, _("+{count} more tags").replace("{count}", prompt.tags.length - maxTags));
+        chips.add(plusChip, { expand: false, y_align: St.Align.MIDDLE, y_fill: false });
       }
     }
 
@@ -2389,6 +2868,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
           style_class: "prompt-vault-row-usage",
         })
       );
+      new Tooltips.Tooltip(usage, _("Used {count} times").replace("{count}", prompt.useCount));
       chips.add(usage, { expand: false, y_align: St.Align.MIDDLE, y_fill: false });
       row._pvUsageLabel = usage;
     }
@@ -2396,7 +2876,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
 
     const copyTip = _("Copy") + ": " + prompt.title;
     this._a11y(body, copyTip);
-    new Tooltips.Tooltip(body, _("Click the prompt or Copy to put it on the clipboard"));
+    new Tooltips.Tooltip(body, prompt.title);
     const doCopy = () => this._copyPrompt(prompt, row);
     body.connect("button-press-event", (_a, event) => {
       if (event.get_button() !== 1) return Clutter.EVENT_PROPAGATE;
@@ -2534,10 +3014,11 @@ class PromptVaultDesklet extends Desklet.Desklet {
     }
 
     const idx = this._prompts.findIndex((p) => p.id === prompt.id);
+    let usageSaved = true;
     if (idx >= 0) {
       this._prompts[idx].lastUsedAt = _nowIso();
       this._prompts[idx].useCount = (this._prompts[idx].useCount || 0) + 1;
-      this._saveData({ backup: false });
+      usageSaved = this._saveData({ backup: false });
       if (row && row._pvUsageLabel) {
         try {
           const n = this._prompts[idx].useCount || 0;
@@ -2552,7 +3033,14 @@ class PromptVaultDesklet extends Desklet.Desklet {
     // drop any keyboard grab (e.g. from the search box) to keep the desktop free.
     this._releaseGrab();
 
-    this._setStatus(`${_("Copied")} “${prompt.title}”`);
+    if (usageSaved) {
+      this._setStatus(`${_("Copied")} “${prompt.title}”`);
+    } else {
+      this._setStatus(
+        `${_("Copied")} “${prompt.title}”. ${_("Usage was not saved — vault is locked; try again.")}`,
+        true
+      );
+    }
     this._flashRow(row);
   }
 
@@ -2566,43 +3054,23 @@ class PromptVaultDesklet extends Desklet.Desklet {
   }
 
   _commitPrompt(existing, values) {
-    const slot = _normalizeHotkeySlot(values.hotkeySlot);
-    values.hotkeySlot = slot;
-    if (slot) {
-      const keepId = existing ? existing.id : null;
-      for (const p of this._prompts) {
-        if (p.hotkeySlot === slot && p.id !== keepId) {
-          p.hotkeySlot = 0;
-          p.updatedAt = _nowIso();
-        }
-      }
+    const plan =
+      typeof PvCore.buildPromptCommit === "function"
+        ? PvCore.buildPromptCommit(this._prompts, existing, values, _coreDeps())
+        : null;
+
+    if (!plan || !plan.ok) {
+      this._setStatus(_("That prompt no longer exists."), true);
+      return false;
     }
 
-    if (existing) {
-      const idx = this._prompts.findIndex((p) => p.id === existing.id);
-      if (idx < 0) {
-        this._setStatus(_("That prompt no longer exists."), true);
-        return false;
-      }
-      this._prompts[idx] = Object.assign({}, this._prompts[idx], values, { updatedAt: _nowIso() });
-    } else {
-      const now = _nowIso();
-      this._prompts.push(
-        Object.assign({ id: GLib.uuid_string_random() }, values, {
-          favorite: false,
-          hotkeySlot: slot,
-          createdAt: now,
-          updatedAt: now,
-          lastUsedAt: null,
-          useCount: 0,
-        })
-      );
-    }
+    this._prompts = plan.next;
     if (this._saveData({ backup: true })) {
       if (this._viewMode === "list") this._renderList();
       this._setStatus(existing ? _("Prompt updated.") : _("Prompt added."));
       return true;
     }
+    this._prompts = plan.snapshot;
     return false;
   }
 
@@ -2989,3 +3457,4 @@ class PromptVaultDesklet extends Desklet.Desklet {
 function main(metadata, deskletId) {
   return new PromptVaultDesklet(metadata, deskletId);
 }
+/* pv-cache-bust: 1.9.7-monitor */

@@ -214,6 +214,44 @@ describe("shouldSeedSamples — missing prompts.json must not clobber recoveries
   });
 });
 
+describe("lock policy — never write without the shared lock", () => {
+  it("shouldWriteAfterLockAttempt is fail-closed (Absolute No-Go)", () => {
+    assert.equal(Core.shouldWriteAfterLockAttempt(true), true);
+    assert.equal(Core.shouldWriteAfterLockAttempt(false), false);
+    assert.equal(Core.shouldWriteAfterLockAttempt(null), false);
+    assert.equal(Core.shouldWriteAfterLockAttempt(undefined), false);
+    assert.equal(Core.shouldWriteAfterLockAttempt(0), false);
+    assert.equal(Core.shouldWriteAfterLockAttempt("yes"), false);
+    assert.equal(Core.shouldWriteAfterLockAttempt({}), false);
+  });
+
+  it("shouldStealStaleLock matches CLI: only ages strictly above threshold", () => {
+    assert.equal(Core.shouldStealStaleLock(11, 10), true);
+    assert.equal(Core.shouldStealStaleLock(10.1, 10), true);
+    assert.equal(Core.shouldStealStaleLock(10, 10), false);
+    assert.equal(Core.shouldStealStaleLock(9, 10), false);
+    assert.equal(Core.shouldStealStaleLock(0, 10), false);
+    assert.equal(Core.shouldStealStaleLock(999, Core.LOCK.staleSeconds), true);
+  });
+
+  it("shouldStealStaleLock fails closed on unknown / hostile ages", () => {
+    assert.equal(Core.shouldStealStaleLock(undefined, 10), false);
+    assert.equal(Core.shouldStealStaleLock(null, 10), false);
+    assert.equal(Core.shouldStealStaleLock(NaN, 10), false);
+    assert.equal(Core.shouldStealStaleLock("11", 10), true);
+    // null/undefined threshold must use LOCK.staleSeconds (10), not Number(null)===0
+    assert.equal(Core.shouldStealStaleLock(11, undefined), true);
+    assert.equal(Core.shouldStealStaleLock(11, null), true);
+    assert.equal(Core.shouldStealStaleLock(5, null), false); // 5 is not > 10
+    assert.equal(Core.shouldStealStaleLock(11, NaN), false);
+    assert.equal(Core.shouldStealStaleLock(-1, 10), false);
+    assert.equal(Core.shouldStealStaleLock(11, -1), false);
+    // thr=0 is allowed: any positive age is stale relative to zero
+    assert.equal(Core.shouldStealStaleLock(1, 0), true);
+    assert.equal(Core.shouldStealStaleLock(0, 0), false);
+  });
+});
+
 describe("countRecoverableVaultJson", () => {
   it("counts backup/corrupt/export JSON and ignores the live file and lock junk", () => {
     assert.equal(

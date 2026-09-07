@@ -13,7 +13,7 @@
     "type": "switch",
     "default": true,
     "description": "Keep a rolling backup on every change",
-    "tooltip": "Maintains prompts.auto-backup.json next to your data so a save can never lose your previous state."
+    "tooltip": "Maintains prompts.auto-backup.json next to your data before each change (when this setting is on). Not a substitute for Export; if the vault cannot be locked, saves are refused until the lock clears."
   },
   "head-behaviour": {
     "type": "header",

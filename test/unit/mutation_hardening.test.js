@@ -236,3 +236,128 @@ describe("mutation: exact ceilings on ids, store, paths, tags", () => {
     }
   });
 });
+
+describe("mutation: lock policy + panel width arithmetic", () => {
+  it("null threshold must not coerce to 0 (would steal every positive age)", () => {
+    // Kills `staleThresholdSeconds === null` → false (Number(null)===0)
+    assert.equal(Core.shouldStealStaleLock(5, null), false);
+    assert.equal(Core.shouldStealStaleLock(11, null), true);
+  });
+
+  it("thr=0 is distinct from thr<=0 early-return mutant", () => {
+    // Kills `thr < 0` → `thr <= 0`
+    assert.equal(Core.shouldStealStaleLock(1, 0), true);
+    assert.equal(Core.shouldStealStaleLock(0, 0), false);
+  });
+
+  it("negative thr never steals even when age is large", () => {
+    // Kills `if (age < 0 || thr < 0)` → `if (false)`
+    assert.equal(Core.shouldStealStaleLock(999, -1), false);
+  });
+
+  it("innerContentWidth uses Math.max and subtracts root chrome", () => {
+    // Kills Math.max→Math.min and -4→+4
+    const w = Core.innerContentWidth(400);
+    assert.equal(w, 400 - Core.PANEL.rootPadX - 4);
+    assert.ok(w > 200);
+    assert.equal(Core.innerContentWidth(Core.PANEL.minWidth), Math.max(200, Core.PANEL.minWidth - Core.PANEL.rootPadX - 4));
+  });
+});
+
+describe("mutation: buildPromptCommit + dialog body budget", () => {
+  const deps = {
+    uuid: () => "uuid-new",
+    now: () => "2026-09-07T12:00:00.000Z",
+  };
+
+  it("non-array prompts become an empty list (not a poisoned fallback array)", () => {
+    const plan = Core.buildPromptCommit(null, null, { title: "T", content: "c" }, deps);
+    assert.equal(plan.ok, true);
+    assert.equal(plan.snapshot.length, 0);
+    assert.equal(plan.next.length, 1);
+    assert.equal(plan.next[0].id, "uuid-new");
+    assert.ok(!JSON.stringify(plan).includes("Stryker"));
+  });
+
+  it("existing without a safe id fails closed as missing", () => {
+    const plan = Core.buildPromptCommit(
+      [{ id: "a", title: "A", content: "x" }],
+      { id: "" },
+      { title: "X", content: "y" },
+      deps
+    );
+    assert.equal(plan.ok, false);
+    assert.equal(plan.error, "missing");
+  });
+
+  it("slot contention clears only the contested slot holders", () => {
+    const before = [
+      { id: "a", title: "A", hotkeySlot: 2, content: "x" },
+      { id: "b", title: "B", hotkeySlot: 3, content: "y" },
+    ];
+    const plan = Core.buildPromptCommit(
+      before,
+      before[1],
+      { title: "B2", content: "y2", hotkeySlot: 2 },
+      deps
+    );
+    assert.equal(plan.ok, true);
+    assert.equal(plan.next.find((p) => p.id === "a").hotkeySlot, 0);
+    assert.equal(plan.next.find((p) => p.id === "b").hotkeySlot, 2);
+    assert.equal(plan.next.find((p) => p.id === "b").title, "B2");
+    // Unrelated slot untouched
+    assert.equal(plan.snapshot.find((p) => p.id === "b").hotkeySlot, 3);
+  });
+
+  it("dialogBodyMaxHeight subtracts button+margin+footer", () => {
+    const h = Core.dialogBodyMaxHeight(1000, {
+      buttonBarHeight: 100,
+      dialogMargin: 50,
+      footerHintHeight: 25,
+      minBodyHeight: 10,
+    });
+    assert.equal(h, 1000 - 100 - 50 - 25);
+    assert.equal(
+      Core.dialogBodyMaxHeight(200, {
+        buttonBarHeight: 100,
+        dialogMargin: 50,
+        footerHintHeight: 25,
+        minBodyHeight: 240,
+      }),
+      240
+    );
+  });
+
+  it("dialogSaveBarFitsOnScreen accounts for footer hint height", () => {
+    assert.equal(
+      Core.dialogSaveBarFitsOnScreen(1000, 800, {
+        buttonBarHeight: 100,
+        dialogMargin: 50,
+        footerHintHeight: 50,
+      }),
+      true
+    ); // 800+100+50+50=1000
+    assert.equal(
+      Core.dialogSaveBarFitsOnScreen(1000, 801, {
+        buttonBarHeight: 100,
+        dialogMargin: 50,
+        footerHintHeight: 50,
+      }),
+      false
+    );
+  });
+
+  it("mergeUsageFromDisk prefers higher useCount strictly (not >=)", () => {
+    const out = Core.mergeUsageFromDisk(
+      [{ id: "a", useCount: 5, lastUsedAt: "2026-01-01T00:00:00.000Z" }],
+      [{ id: "a", useCount: 5, lastUsedAt: "2026-02-01T00:00:00.000Z" }]
+    );
+    assert.equal(out[0].useCount, 5);
+    assert.equal(out[0].lastUsedAt, "2026-02-01T00:00:00.000Z");
+    const higher = Core.mergeUsageFromDisk(
+      [{ id: "a", useCount: 4, lastUsedAt: null }],
+      [{ id: "a", useCount: 5, lastUsedAt: "2026-02-01T00:00:00.000Z" }]
+    );
+    assert.equal(higher[0].useCount, 5);
+  });
+});

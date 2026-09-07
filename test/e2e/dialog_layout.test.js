@@ -66,12 +66,42 @@ describe("e2e: edit dialog content layout", () => {
     }
   });
 
-  it("edit existing long prompt: viewport capped, entry scrolls", () => {
+  it("edit existing long prompt: viewport capped, entry scrolls, Save bar still fits", () => {
     const longText = "x".repeat(8000);
     const m = modernSync(200, 520, longText);
     assert.equal(m.viewportHeight, Core.DIALOG_CONTENT.maxViewport);
     assert.ok(m.entryHeight > m.viewportHeight);
     assert.ok(m.entryHeight < 10000, "no Pango-scaled height leak");
+    for (const h of [720, 900, 1080]) {
+      assert.equal(Core.dialogSaveBarFitsOnScreen(h), true);
+    }
+    const adj = Core.scrollAdjustmentConfig(m.entryHeight, m.viewportHeight, 0);
+    assert.ok(adj.maxValue > 0, "long prompt must have a reachable scroll range");
+    assert.equal(adj.upper, Math.max(m.entryHeight, m.viewportHeight));
+    assert.equal(
+      Core.scrollDeltaMoves(adj.maxValue, 120, adj.lower, adj.upper, adj.page_size),
+      false,
+      "at end, further down-scroll must not claim the event"
+    );
+  });
+
+  it("body-scroll fallback: full entry height exceeds body viewport so end is reachable", () => {
+    // Live St.ScrollView often collapses the inner adj (upper≈page_size).
+    // Product path: grow the prompt box to entryHeight and scroll the outer body.
+    const longText = Array.from({ length: 200 }, (_, i) => `LINE ${i}`).join("\n");
+    const m = modernSync(3200, 680, longText);
+    assert.equal(m.needsScroll, true);
+    assert.ok(m.entryHeight > m.viewportHeight);
+    const bodyMaxH = Core.dialogBodyMaxHeight(1600);
+    const chromeH = 220;
+    const contentH = m.entryHeight + chromeH;
+    const bodyAdj = Core.scrollAdjustmentConfig(contentH, bodyMaxH, 0);
+    assert.ok(bodyAdj.maxValue > 1000, "body scroll must reach past the clipped viewport");
+    assert.equal(
+      Core.scrollDeltaMoves(bodyAdj.maxValue, 80, bodyAdj.lower, bodyAdj.upper, bodyAdj.page_size),
+      false
+    );
+    assert.equal(Core.dialogSaveBarFitsOnScreen(1600), true);
   });
 
   it("create→type→save layout session stays within dialog chrome bounds", () => {

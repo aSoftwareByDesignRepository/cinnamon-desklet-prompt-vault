@@ -47,6 +47,26 @@ describe("dialogViewportBudget + dialogLayoutContext", () => {
     assert.ok(ctx.dialogWidth >= Core.DIALOG_CONTENT.minDialogWidth);
     assert.ok(ctx.dialogWidth <= Core.DIALOG_CONTENT.maxDialogWidth);
     assert.equal(ctx.maxViewport, Core.dialogViewportBudget(1080));
+    assert.equal(ctx.bodyMaxHeight, Core.dialogBodyMaxHeight(1080));
+  });
+
+  it("keeps Cancel/Save on-screen for common monitor heights", () => {
+    for (const h of [720, 768, 900, 1080, 1440]) {
+      const body = Core.dialogBodyMaxHeight(h);
+      assert.equal(
+        Core.dialogSaveBarFitsOnScreen(h, body),
+        true,
+        `Save bar must fit on ${h}px screen`
+      );
+      const view = Core.dialogViewportBudget(h);
+      assert.ok(view >= Core.DIALOG_CONTENT.minViewport);
+      assert.ok(view <= Core.DIALOG_CONTENT.maxViewport);
+      // Meta + content viewport must fit inside the body scroll.
+      assert.ok(
+        Core.DIALOG_CONTENT.metaChromeHeight + view <= body + 1,
+        `meta+viewport must fit body on ${h}px`
+      );
+    }
   });
 
   it("falls back safely on hostile screen / option input", () => {
@@ -59,13 +79,25 @@ describe("dialogViewportBudget + dialogLayoutContext", () => {
       400
     );
     assert.equal(
-      Core.dialogViewportBudget(500, { chromeHeight: 400, minViewport: 200 }),
+      Core.dialogViewportBudget(500, {
+        chromeHeight: 400,
+        minViewport: 200,
+        buttonBarHeight: 0,
+        dialogMargin: 0,
+        footerHintHeight: 0,
+        metaChromeHeight: 400,
+      }),
       200
     );
+    // Legacy chromeHeight alone still budgets a viewport.
+    const legacy = Core.dialogViewportBudget(1080, { chromeHeight: 500 });
+    assert.ok(legacy >= Core.DIALOG_CONTENT.minViewport);
+    assert.ok(legacy <= Core.DIALOG_CONTENT.maxViewport);
 
     const ctx = Core.dialogLayoutContext(NaN, NaN, { panelWidth: NaN });
     assert.ok(ctx.dialogWidth >= Core.DIALOG_CONTENT.minDialogWidth);
     assert.equal(ctx.minViewport, Core.DIALOG_CONTENT.minViewport);
+    assert.ok(Core.dialogBodyMaxHeight(NaN) >= Core.DIALOG_CONTENT.minBodyHeight);
   });
 
   it("prefers wider dialog when panel or screen allows", () => {
@@ -73,6 +105,72 @@ describe("dialogViewportBudget + dialogLayoutContext", () => {
     const wide = Core.dialogLayoutContext(1920, 900, { panelWidth: 700 });
     assert.ok(wide.dialogWidth > narrow.dialogWidth);
     assert.ok(wide.dialogWidth <= Core.DIALOG_CONTENT.maxDialogWidth);
+  });
+});
+
+describe("buildPromptCommit — transactional add/edit", () => {
+  const deps = {
+    uuid: (() => {
+      let n = 0;
+      return () => `new-${++n}`;
+    })(),
+    now: () => "2026-09-07T12:00:00.000Z",
+  };
+
+  it("creates a prompt and clears a contested hotkey slot without mutating input", () => {
+    const before = [
+      { id: "a", title: "A", hotkeySlot: 3, content: "x" },
+      { id: "b", title: "B", hotkeySlot: 0, content: "y" },
+    ];
+    const frozen = JSON.parse(JSON.stringify(before));
+    const plan = Core.buildPromptCommit(
+      before,
+      null,
+      { title: "C", content: "z", hotkeySlot: 3 },
+      deps
+    );
+    assert.equal(plan.ok, true);
+    assert.deepEqual(before, frozen);
+    assert.equal(plan.snapshot.length, 2);
+    assert.equal(plan.next.length, 3);
+    assert.equal(plan.next.find((p) => p.id === "a").hotkeySlot, 0);
+    assert.equal(plan.next.find((p) => p.title === "C").hotkeySlot, 3);
+    assert.equal(plan.next.find((p) => p.title === "C").id, "new-1");
+  });
+
+  it("updates an existing prompt and rolls back cleanly via snapshot", () => {
+    const before = [{ id: "a", title: "Old", hotkeySlot: 1, content: "x", useCount: 2 }];
+    const plan = Core.buildPromptCommit(
+      before,
+      before[0],
+      { title: "New", content: "y", hotkeySlot: 1 },
+      deps
+    );
+    assert.equal(plan.ok, true);
+    assert.equal(plan.next[0].title, "New");
+    assert.equal(plan.next[0].content, "y");
+    assert.equal(plan.next[0].useCount, 2);
+    assert.equal(plan.snapshot[0].title, "Old");
+  });
+
+  it("fails closed when the existing prompt vanished", () => {
+    const plan = Core.buildPromptCommit(
+      [{ id: "a", title: "A", content: "x" }],
+      { id: "gone" },
+      { title: "X", content: "y" },
+      deps
+    );
+    assert.equal(plan.ok, false);
+    assert.equal(plan.error, "missing");
+  });
+
+  it("requires deps and treats non-object values as empty", () => {
+    assert.throws(() => Core.buildPromptCommit([], null, {}, null), /deps/);
+    assert.throws(() => Core.buildPromptCommit([], null, {}, { uuid: () => "x" }), /deps/);
+    const plan = Core.buildPromptCommit([], null, null, deps);
+    assert.equal(plan.ok, true);
+    assert.equal(plan.next.length, 1);
+    assert.equal(plan.next[0].hotkeySlot, 0);
   });
 });
 
@@ -192,6 +290,63 @@ describe("dialogScrollDelta + clampScrollValue", () => {
     assert.equal(Core.clampScrollValue(10, 0, 100, NaN), 10);
     assert.equal(Core.clampScrollValue(10, 0, 100, -5), 10);
     assert.equal(Core.clampScrollValue(5, 10, 8, 30), 10);
+  });
+
+  it("monitorForPoint prefers the desklet's monitor over primary", () => {
+    const primary = { x: 0, y: 0, width: 2560, height: 1600 };
+    const secondary = { x: 2560, y: 0, width: 1920, height: 1080 };
+    const hit = Core.monitorForPoint(
+      [primary, secondary],
+      { x: 4050, y: 40 },
+      primary
+    );
+    assert.equal(hit, secondary);
+    assert.equal(hit.height, 1080);
+  });
+
+  it("1080 secondary screen keeps Save bar on-screen (not primary 1600 budget)", () => {
+    const primaryCtx = Core.dialogLayoutContext(2560, 1600, { panelWidth: 340 });
+    const secondaryCtx = Core.dialogLayoutContext(1920, 1080, { panelWidth: 340 });
+    assert.ok(primaryCtx.bodyMaxHeight > secondaryCtx.bodyMaxHeight);
+    assert.equal(Core.dialogSaveBarFitsOnScreen(1080, secondaryCtx.bodyMaxHeight), true);
+    assert.equal(
+      Core.dialogSaveBarFitsOnScreen(1080, primaryCtx.bodyMaxHeight),
+      false,
+      "primary-sized body must NOT fit on a 1080 secondary"
+    );
+    const long = Core.dialogContentMetrics(4000, {
+      dialogWidth: secondaryCtx.dialogWidth,
+      maxViewport: secondaryCtx.maxViewport,
+      text: "x".repeat(8000),
+    });
+    assert.equal(long.needsScroll, true);
+    assert.ok(long.viewportHeight <= secondaryCtx.maxViewport);
+  });
+
+  it("scrollAdjustmentConfig sets upper so long prompts are reachable", () => {
+    const cfg = Core.scrollAdjustmentConfig(3236, 420, 0);
+    assert.equal(cfg.lower, 0);
+    assert.equal(cfg.upper, 3236);
+    assert.equal(cfg.page_size, 420);
+    assert.equal(cfg.maxValue, 3236 - 420);
+    assert.equal(cfg.value, 0);
+    assert.ok(cfg.maxValue > 2000, "must allow scrolling through thousands of px");
+
+    const atEnd = Core.scrollAdjustmentConfig(3236, 420, 99999);
+    assert.equal(atEnd.value, atEnd.maxValue);
+
+    const broken = Core.scrollAdjustmentConfig(0, 0, 0);
+    assert.ok(broken.page_size >= 1);
+    assert.ok(broken.upper >= broken.page_size);
+  });
+
+  it("scrollDeltaMoves is false at the ends (propagate to parent scroller)", () => {
+    assert.equal(Core.scrollDeltaMoves(0, -120, 0, 1000, 400), false);
+    assert.equal(Core.scrollDeltaMoves(0, 120, 0, 1000, 400), true);
+    assert.equal(Core.scrollDeltaMoves(600, 120, 0, 1000, 400), false); // max=600
+    assert.equal(Core.scrollDeltaMoves(600, -120, 0, 1000, 400), true);
+    // upper=0 page=0 — classic broken St.ScrollView state: nothing moves
+    assert.equal(Core.scrollDeltaMoves(0, 120, 0, 0, 0), false);
   });
 
   it("needsScroll is false when entry fits viewport and true when it overflows", () => {
