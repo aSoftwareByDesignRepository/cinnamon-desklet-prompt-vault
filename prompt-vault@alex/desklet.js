@@ -2875,9 +2875,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
     const panelW = this._getPanelWidth();
     // Narrow panels: short labels + fewer category chips so text stays readable.
     const narrow = panelW > 0 && panelW < 400;
-    const favLabel = narrow
-      ? "★" + (favCount ? " " + favCount : "")
-      : _("Favorites") + (favCount ? " (" + favCount + ")" : "");
+    const favLabel = "★" + (favCount ? " " + favCount : "");
     this._mkFilterChip(favLabel, { type: "favorites" }, "prompt-vault-chip-fav");
 
     const cats = this._getCategories();
@@ -3046,7 +3044,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
     chips.add(cat, { expand: false, y_align: St.Align.MIDDLE, y_fill: false });
 
     if (this.show_tags && prompt.tags.length) {
-      const maxTags = 3;
+      const maxTags = 2;
       const shown = prompt.tags.slice(0, maxTags);
       for (const tag of shown) {
         const chip = passthroughLabel(
@@ -3104,13 +3102,11 @@ class PromptVaultDesklet extends Desklet.Desklet {
     row.add(body, { expand: true, x_fill: true });
 
     const actions = new St.BoxLayout({ vertical: false, style_class: "prompt-vault-actions" });
-    const copyBtn = this._mkTextBtn(
-      null,
+    const copyBtn = this._mkIconBtn(
       "edit-copy-symbolic",
-      _("Copy"),
+      copyTip,
       () => this._copyPrompt(prompt, row),
-      "prompt-vault-row-copy",
-      copyTip
+      "prompt-vault-row-copy"
     );
     actions.add(copyBtn, { expand: false, y_fill: false, y_align: St.Align.START });
     const moreBtn = this._mkIconBtn("open-menu-symbolic", _("More actions"), () => {

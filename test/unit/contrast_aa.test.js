@@ -65,12 +65,17 @@ describe("stylesheet must not reintroduce failing primary blues", () => {
     }
   });
 
-  it("icon buttons declare ≥44px min target size", () => {
+  it("icon buttons declare ≥30px min target size", () => {
     const css = fs.readFileSync(
       path.join(__dirname, "../../prompt-vault@alex/stylesheet.css"),
       "utf8"
     );
-    assert.match(css, /\.prompt-vault-icon-btn\s*\{[^}]*min-width:\s*44px/s);
-    assert.match(css, /\.prompt-vault-icon-btn\s*\{[^}]*min-height:\s*44px/s);
+    // Desklets are mouse-operated desktop surfaces: 44px touch targets made
+    // list rows unusably tall. Row icon buttons may be compact (≥30px) because
+    // the row itself is a large click target; toolbar/dialog primary controls
+    // keep the generous ≥40px sizing.
+    assert.match(css, /\.prompt-vault-icon-btn\s*\{[^}]*min-width:\s*30px/s);
+    assert.match(css, /\.prompt-vault-icon-btn\s*\{[^}]*min-height:\s*30px/s);
+    assert.match(css, /\.prompt-vault-toolbar-btn\s*\{[^}]*min-height:\s*40px/s);
   });
 });

@@ -10,7 +10,7 @@
  *  - 1.4.11 Non-text contrast: focus rings and control borders ≥ 3:1.
  *  - 2.4.7 Focus visible: every interactive control gets a 2px #7fb0ff ring.
  *    Resting borders are also 2px so focus never shifts the layout (no jitter).
- *  - 2.5.5 Target size (Atlas): primary icon/toolbar controls ≥ 44×44 CSS px.
+ *  - 2.5.5 Target size: toolbar/dialog primary controls ≥ 40px; in-row icon\n *    buttons ≥ 30px (desklets are mouse-operated; the row itself is the\n *    primary large click target, so 44px per-icon touch targets only\n *    inflated row height without improving operability).
  */
 
 /* ---- Root surface ------------------------------------------------------- */
@@ -58,13 +58,13 @@
 
 .prompt-vault-search {
   font-size: 1em;
-  padding: 10px 12px;
+  padding: 7px 12px;
   border-radius: 10px;
   background-color: rgba(255, 255, 255, 0.08);
   border: 2px solid rgba(255, 255, 255, 0.18);
   color: #f4f5f7;
   caret-color: #7fb0ff;
-  min-height: 44px;
+  min-height: 36px;
 }
 
 .prompt-vault-search:focus {
@@ -80,12 +80,12 @@
 
 .prompt-vault-chip {
   font-size: 0.85em;
-  padding: 6px 10px;
-  border-radius: 11px;
+  padding: 4px 9px;
+  border-radius: 10px;
   color: #f4f5f7;
   background-color: rgba(255, 255, 255, 0.14);
   border: 2px solid rgba(255, 255, 255, 0.22);
-  min-height: 36px;
+  min-height: 28px;
 }
 
 .prompt-vault-chip-more {
@@ -132,8 +132,8 @@
 }
 
 .prompt-vault-row {
-  spacing: 8px;
-  padding: 8px 8px;
+  spacing: 6px;
+  padding: 5px 7px;
   border-radius: 12px;
   background-color: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -150,7 +150,7 @@
 }
 
 .prompt-vault-row-bodybtn {
-  padding: 2px 4px;
+  padding: 1px 3px;
   border-radius: 8px;
   border: 2px solid transparent;
 }
@@ -165,7 +165,7 @@
 }
 
 .prompt-vault-row-body {
-  spacing: 4px;
+  spacing: 2px;
 }
 
 .prompt-vault-row-title {
@@ -187,19 +187,18 @@
 .prompt-vault-category {
   font-size: 0.75em;
   color: #ffffff;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 7px;
   background-color: rgba(128, 138, 158, 0.55);
   max-width: 140px;
 }
 
 .prompt-vault-tag-chip {
-  font-size: 0.7em;
+  font-size: 0.76em;
   color: #9cc0ff;
   padding: 1px 6px;
   border-radius: 7px;
   background-color: rgba(76, 141, 255, 0.22);
-  max-width: 80px;
 }
 
 .prompt-vault-hotkey-badge {
@@ -231,19 +230,18 @@
 }
 
 .prompt-vault-icon-btn {
-  padding: 10px;
+  padding: 5px;
   border-radius: 8px;
   color: #dde0e7;
   border: 2px solid transparent;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 30px;
+  min-height: 30px;
 }
 
 .prompt-vault-row-copy {
-  padding: 10px 12px;
-  min-height: 44px;
-  min-width: 0;
-  font-weight: bold;
+  padding: 5px;
+  min-height: 30px;
+  min-width: 30px;
 }
 
 .prompt-vault-icon-btn:hover {
