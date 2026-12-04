@@ -1091,6 +1091,17 @@ function filterAndSortPrompts(prompts, opts) {
     });
   }
 
+  var tagFilter = asStr(opts.tagFilter).trim().toLowerCase();
+  if (tagFilter) {
+    items = items.filter(function (p) {
+      var ts = Array.isArray(p.tags) ? p.tags : [];
+      for (var ti = 0; ti < ts.length; ti++) {
+        if (asStr(ts[ti]).trim().toLowerCase() === tagFilter) return true;
+      }
+      return false;
+    });
+  }
+
   if (searchQuery) {
     items = items.filter(function (p) {
       return [p.title, p.category, p.content, p.notes, tagsToString(p.tags)]
@@ -1204,20 +1215,68 @@ function resolveDefaultFilter(mode, categoryName, knownCategories) {
 }
 
 /**
+ * Count tag occurrences across prompts (exact, case-sensitive tags as stored).
+ */
+function tagCounts(prompts) {
+  var counts = {};
+  var list = prompts || [];
+  for (var i = 0; i < list.length; i++) {
+    var ts = list[i] && Array.isArray(list[i].tags) ? list[i].tags : [];
+    for (var j = 0; j < ts.length; j++) {
+      var t = asStr(ts[j]).trim();
+      if (!t) continue;
+      counts[t] = (counts[t] || 0) + 1;
+    }
+  }
+  return counts;
+}
+
+/**
+ * Tags sorted by frequency (desc), ties alphabetical. Optional max truncation.
+ */
+function topTags(prompts, max) {
+  var counts = tagCounts(prompts);
+  var tags = Object.keys(counts);
+  tags.sort(function (a, b) {
+    var d = counts[b] - counts[a];
+    return d !== 0 ? d : a.localeCompare(b);
+  });
+  var m = Number(max);
+  if (Number.isFinite(m) && m >= 0) return tags.slice(0, Math.floor(m));
+  return tags;
+}
+
+/**
  * Apply a list-filter chip selection.
  * @param {{ type: string, category?: string }} selection
  * @returns {{ favoritesOnly: boolean, categoryFilter: string }}
  */
-function selectListFilter(selection) {
+function selectListFilter(selection, currentState) {
   var sel = selection && typeof selection === "object" ? selection : {};
+  var cur = currentState && typeof currentState === "object" ? currentState : {};
+  var curTag = asStr(cur.tagFilter).trim();
   var type = asStr(sel.type).trim().toLowerCase();
+  if (type === "tag") {
+    var t = asStr(sel.tag).trim();
+    var nextTag = t && t.toLowerCase() !== curTag.toLowerCase() ? t : "";
+    var out = {
+      favoritesOnly: !!cur.favoritesOnly,
+      categoryFilter: asStr(cur.categoryFilter) || "all",
+    };
+    if (nextTag) out.tagFilter = nextTag;
+    return out;
+  }
   if (type === "favorites" || type === "favourite" || type === "favourites") {
-    return { favoritesOnly: true, categoryFilter: "all" };
+    var fav = { favoritesOnly: true, categoryFilter: "all" };
+    if (curTag) fav.tagFilter = curTag;
+    return fav;
   }
   if (type === "category") {
     var cat = asStr(sel.category).trim();
     if (!cat) return { favoritesOnly: false, categoryFilter: "all" };
-    return { favoritesOnly: false, categoryFilter: cat };
+    var c = { favoritesOnly: false, categoryFilter: cat };
+    if (curTag) c.tagFilter = curTag;
+    return c;
   }
   return { favoritesOnly: false, categoryFilter: "all" };
 }
@@ -1225,15 +1284,20 @@ function selectListFilter(selection) {
 function listFilterEquals(a, b) {
   a = a || {};
   b = b || {};
-  return !!a.favoritesOnly === !!b.favoritesOnly && asStr(a.categoryFilter) === asStr(b.categoryFilter);
+  return !!a.favoritesOnly === !!b.favoritesOnly && asStr(a.categoryFilter) === asStr(b.categoryFilter) && asStr(a.tagFilter) === asStr(b.tagFilter);
 }
 
 function listFilterSignature(state) {
   state = state || {};
-  if (state.favoritesOnly) return "favorites";
-  var cat = asStr(state.categoryFilter);
-  if (!cat || cat === "all") return "all";
-  return "category:" + cat;
+  var base;
+  if (state.favoritesOnly) {
+    base = "favorites";
+  } else {
+    var cat = asStr(state.categoryFilter);
+    base = !cat || cat === "all" ? "all" : "category:" + cat;
+  }
+  var tag = asStr(state.tagFilter).trim();
+  return tag ? base + "|tag:" + tag.toLowerCase() : base;
 }
 
 function previewText(content, maxLen) {
@@ -1313,6 +1377,8 @@ var PvCore = {
   selectListFilter: selectListFilter,
   listFilterEquals: listFilterEquals,
   listFilterSignature: listFilterSignature,
+  tagCounts: tagCounts,
+  topTags: topTags,
   previewText: previewText,
 };
 

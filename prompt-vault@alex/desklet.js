@@ -1340,6 +1340,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
     this._searchQuery = "";
     this._searchDebounceId = 0;
     this._categoryFilter = "all";
+    this._tagFilter = "";
     this._favoritesOnly = false;
     this._statusTimeoutId = 0;
     this._flashTimeouts = new Set();
@@ -1934,6 +1935,14 @@ class PromptVaultDesklet extends Desklet.Desklet {
     });
     this._filterCatsKey = "";
     this._listPanel.add(this._filterRow, { x_fill: true, expand: false });
+
+    // Tag strip: cross-cutting platform/domain filter, independent of category.
+    this._tagRow = new St.BoxLayout({
+      vertical: false,
+      style_class: "prompt-vault-filters",
+      reactive: true,
+    });
+    this._listPanel.add(this._tagRow, { x_fill: true, expand: false });
 
     this._scrollView = new St.ScrollView({ style_class: "prompt-vault-scroll" });
     this._scrollView.set_policy(St.PolicyType.NEVER, St.PolicyType.AUTOMATIC);
@@ -2757,6 +2766,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
     return {
       favoritesOnly: !!this._favoritesOnly,
       categoryFilter: this._categoryFilter || "all",
+      tagFilter: this._tagFilter || "",
     };
   }
 
@@ -2764,6 +2774,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
     return PvCore.filterAndSortPrompts(this._prompts, {
       favoritesOnly: this._favoritesOnly,
       categoryFilter: this._categoryFilter,
+      tagFilter: this._tagFilter,
       searchQuery: this._searchQuery,
       sortMode: this.sort_mode || "recent",
     });
@@ -2774,7 +2785,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
    * reinterpret a tiny move as a drag and swallow the gesture.
    */
   _setListFilter(selection) {
-    const next = PvCore.selectListFilter(selection);
+    const next = PvCore.selectListFilter(selection, this._currentListFilter());
     const prev = this._currentListFilter();
     if (PvCore.listFilterEquals(prev, next)) {
       this._syncFilterChipActiveState();
@@ -2782,6 +2793,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
     }
     this._favoritesOnly = next.favoritesOnly;
     this._categoryFilter = next.categoryFilter;
+    this._tagFilter = next.tagFilter || "";
     this._renderList();
   }
 
@@ -2802,7 +2814,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
     });
   }
 
-  _mkFilterChip(label, selection, extraClass) {
+  _mkFilterChip(label, selection, extraClass, row) {
     const isActive = selection ? this._chipIsActive(selection) : false;
     const chip = new St.Button({
       label,
@@ -2832,7 +2844,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
       /* ignore */
     }
     if (selection) this._wireFilterChip(chip, selection);
-    this._filterRow.add(chip, { expand: false, y_fill: false, y_align: St.Align.MIDDLE });
+    (row || this._filterRow).add(chip, { expand: false, y_fill: false, y_align: St.Align.MIDDLE });
     return chip;
   }
 
@@ -2869,7 +2881,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
     }
   }
 
-  _openCategoryOverflowMenu(sourceBtn, overflowCategories) {
+  _openCategoryOverflowMenu(sourceBtn, overflowCategories, isTag) {
     try {
       this._closeRowMenu();
       const menu = new PopupMenu.PopupMenu(sourceBtn, St.Side.TOP);
@@ -2882,7 +2894,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
       menu.actor.hide();
       this._ensureRowMenuManager().addMenu(menu);
 
-      const selected = !this._favoritesOnly ? this._categoryFilter : "";
+      const selected = isTag ? this._tagFilter || "" : !this._favoritesOnly ? this._categoryFilter : "";
       for (const cat of overflowCategories) {
         const item = new PopupMenu.PopupMenuItem(cat);
         if (cat === selected) {
@@ -2898,7 +2910,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
           } catch (e) {
             /* ignore */
           }
-          this._setListFilter({ type: "category", category: cat });
+          this._setListFilter(isTag ? { type: "tag", tag: cat } : { type: "category", category: cat });
         });
         menu.addMenuItem(item);
       }
@@ -2965,6 +2977,61 @@ class PromptVaultDesklet extends Desklet.Desklet {
     }
   }
 
+  _rebuildTagChips() {
+    if (!this._tagRow) return;
+    this._tagRow.destroy_all_children();
+    const counts = PvCore.tagCounts(this._prompts);
+    const allTags = PvCore.topTags(this._prompts);
+    if (!allTags.length) return;
+    const panelW = this._getPanelWidth();
+    const narrow = panelW > 0 && panelW < 400;
+    const maxVisible = narrow ? 1 : 3;
+    const cur = (this._tagFilter || "").toLowerCase();
+    const parts = PvCore.partitionCategoryChips(allTags, this._tagFilter || "", maxVisible);
+
+    const mkTag = (tag) => {
+      const isActive = cur !== "" && tag.toLowerCase() === cur;
+      let label = "#" + tag;
+      if (label.length > 16) label = label.slice(0, 15) + "…";
+      const chip = this._mkFilterChip(label, null, "prompt-vault-chip-tag" + (isActive ? " prompt-vault-chip-active" : ""), this._tagRow);
+      if (isActive) {
+        try {
+          chip.set_style(
+            "min-height: 36px; padding: 6px 10px; color: #ffffff; " +
+              "background-color: #2f62c4; border: 2px solid #2f62c4; border-radius: 11px; font-weight: bold;"
+          );
+        } catch (eSt) {
+          /* ignore */
+        }
+      }
+      const sel = { type: "tag", tag };
+      chip.connect("button-press-event", (_a, event) => {
+        if (event.get_button() !== 1) return Clutter.EVENT_PROPAGATE;
+        this._setListFilter(sel);
+        return Clutter.EVENT_STOP;
+      });
+      chip.connect("clicked", () => this._setListFilter(sel));
+      this._a11y(chip, _("Filter by tag") + ": " + tag + " (" + (counts[tag] || 0) + ")");
+      new Tooltips.Tooltip(chip, tag + " — " + (counts[tag] || 0) + " " + _("prompts"));
+    };
+
+    for (const tag of parts.visible) mkTag(tag);
+
+    if (parts.overflow.length) {
+      const moreActive = !!(cur && parts.overflow.some((t) => t.toLowerCase() === cur));
+      const moreBtn = this._mkFilterChip("#⋯", null, "prompt-vault-chip-more" + (moreActive ? " prompt-vault-chip-active" : ""), this._tagRow);
+      this._a11y(moreBtn, _("More tags"));
+      new Tooltips.Tooltip(moreBtn, _("More tags"));
+      const openMore = () => this._openCategoryOverflowMenu(moreBtn, parts.overflow, true);
+      moreBtn.connect("button-press-event", (_a, event) => {
+        if (event.get_button() !== 1) return Clutter.EVENT_PROPAGATE;
+        openMore();
+        return Clutter.EVENT_STOP;
+      });
+      moreBtn.connect("clicked", openMore);
+    }
+  }
+
   _renderFilters() {
     if (!this._filterRow) return;
     const cats = this._getCategories();
@@ -2974,12 +3041,15 @@ class PromptVaultDesklet extends Desklet.Desklet {
       "|" +
       favCount +
       "|" +
+      PvCore.topTags(this._prompts).join("\0") +
+      "|" +
       PvCore.listFilterSignature(this._currentListFilter());
     // Rebuild when categories or the active filter change (selected overflow
     // category must be promoted into the visible chip slots).
     if (key !== this._filterCatsKey || this._filterRow.get_n_children() === 0) {
       this._filterCatsKey = key;
       this._rebuildFilterChips();
+      this._rebuildTagChips();
     } else {
       this._syncFilterChipActiveState();
     }
