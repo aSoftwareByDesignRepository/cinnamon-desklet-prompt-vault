@@ -446,7 +446,9 @@ def save_prompts(prompts: list[dict[str, Any]], base: Path | None = None) -> lis
     def mutator(disk: list[dict[str, Any]]) -> list[dict[str, Any]]:
         by_id = {p["id"]: p for p in disk if p.get("id")}
         out = [dict(p) for p in prompts]
+        seen = set()
         for p in out:
+            seen.add(p.get("id"))
             d = by_id.get(p["id"])
             if not d:
                 continue
@@ -456,6 +458,11 @@ def save_prompts(prompts: list[dict[str, Any]], base: Path | None = None) -> lis
                 p["useCount"] = disk_count
                 if d.get("lastUsedAt"):
                     p["lastUsedAt"] = d["lastUsedAt"]
+        # entries that exist only on disk (external additions) must survive —
+        # a wholesale write must never clobber them.
+        for d in disk:
+            if d.get("id") and d["id"] not in seen:
+                out.append(dict(d))
         return out
 
     return mutate_prompts(mutator, base=base)

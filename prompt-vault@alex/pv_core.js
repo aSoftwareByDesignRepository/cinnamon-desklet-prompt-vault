@@ -492,6 +492,52 @@ function mergePromptsById(existing, incoming) {
  * Keep desklet field edits, but never lose a higher useCount written by the
  * hotkey CLI in the same file.
  */
+// Read-merge-write primitive: disk is the base so external edits/additions
+// survive; memory overlays what it owns. memoryWins=true for structural edits
+// (user edited in this UI), false for count bumps (disk content wins).
+// deletedIds stay deleted even if still present on disk.
+function mergeForWrite(memory, disk, deletedIds, memoryWins) {
+  var deleted = Object.create(null);
+  (deletedIds || []).forEach(function (id) { if (id) deleted[id] = true; });
+  var memById = Object.create(null);
+  var i;
+  var mem = memory || [];
+  for (i = 0; i < mem.length; i++) {
+    if (mem[i] && isSafePromptId(mem[i].id)) memById[mem[i].id] = mem[i];
+  }
+  var diskById = Object.create(null);
+  var dlist = disk || [];
+  for (i = 0; i < dlist.length; i++) {
+    if (dlist[i] && isSafePromptId(dlist[i].id)) diskById[dlist[i].id] = dlist[i];
+  }
+  function mergePair(m, d) {
+    var base = memoryWins ? Object.assign({}, d, m) : Object.assign({}, m, d);
+    base.useCount = Math.max(asCount(m.useCount), asCount(d.useCount));
+    var mt = asIso(m.lastUsedAt);
+    var dt = asIso(d.lastUsedAt);
+    if (dt && (!mt || dt > mt)) base.lastUsedAt = d.lastUsedAt;
+    else if (mt) base.lastUsedAt = m.lastUsedAt;
+    return base;
+  }
+  var out = [];
+  var seen = Object.create(null);
+  // memory order is the user's arrangement; overlay onto disk content
+  for (i = 0; i < mem.length; i++) {
+    var m = mem[i];
+    if (!m || !isSafePromptId(m.id) || deleted[m.id]) continue;
+    var d = diskById[m.id];
+    out.push(d ? mergePair(m, d) : m);
+    seen[m.id] = true;
+  }
+  // disk-only entries survive (external additions) unless explicitly deleted
+  for (i = 0; i < dlist.length; i++) {
+    var dp = dlist[i];
+    if (!dp || !isSafePromptId(dp.id) || seen[dp.id] || deleted[dp.id]) continue;
+    out.push(dp);
+  }
+  return out;
+}
+
 function mergeUsageFromDisk(memory, disk) {
   var byId = Object.create(null);
   var i;
@@ -1336,6 +1382,7 @@ var PvCore = {
   parsePromptsPayload: parsePromptsPayload,
   mergePromptsById: mergePromptsById,
   mergeUsageFromDisk: mergeUsageFromDisk,
+  mergeForWrite: mergeForWrite,
   LOCK: LOCK,
   shouldWriteAfterLockAttempt: shouldWriteAfterLockAttempt,
   shouldStealStaleLock: shouldStealStaleLock,

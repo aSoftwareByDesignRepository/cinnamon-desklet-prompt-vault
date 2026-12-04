@@ -1837,8 +1837,9 @@ class PromptVaultDesklet extends Desklet.Desklet {
         }
       }
 
-      this._mergeUsageFromDiskFile(path);
+      this._mergeForWriteFromDiskFile(path, backup);
       this._writeFile(path, this._serialize(), true);
+      if (this._deletedVaultIds) this._deletedVaultIds.clear();
       return true;
     } catch (e) {
       global.logError(`[Prompt Vault] Save failed: ${e}`);
@@ -1848,6 +1849,31 @@ class PromptVaultDesklet extends Desklet.Desklet {
     } finally {
       this._releaseDataLock(lock);
     }
+  }
+
+  _mergeForWriteFromDiskFile(path, memoryWins) {
+    try {
+      if (!GLib.file_test(path, GLib.FileTest.IS_REGULAR)) return;
+      const parsed = this._readJsonFile(path);
+      const list = PvCore.parsePromptsPayload(parsed);
+      if (!list) return;
+      if (typeof PvCore.mergeForWrite === "function") {
+        const diskPrompts =
+          typeof PvCore.sanitizePromptList === "function"
+            ? PvCore.sanitizePromptList(list, _coreDeps())
+            : list.map(_sanitizePrompt);
+        this._prompts = PvCore.mergeForWrite(
+          this._prompts,
+          diskPrompts,
+          this._deletedVaultIds ? Array.from(this._deletedVaultIds) : [],
+          !!memoryWins
+        );
+        return;
+      }
+    } catch (e) {
+      /* disk unreadable or raced — fall back to usage merge */
+    }
+    this._mergeUsageFromDiskFile(path);
   }
 
   _mergeUsageFromDiskFile(path) {
@@ -3409,6 +3435,8 @@ class PromptVaultDesklet extends Desklet.Desklet {
 
   _deletePrompt(prompt) {
     const doDelete = () => {
+      if (!this._deletedVaultIds) this._deletedVaultIds = new Set();
+      this._deletedVaultIds.add(prompt.id);
       this._prompts = this._prompts.filter((p) => p.id !== prompt.id);
       if (this._saveData({ backup: true })) {
         this._renderList();
