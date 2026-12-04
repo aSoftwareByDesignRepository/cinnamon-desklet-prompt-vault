@@ -33,7 +33,7 @@
   },
   "sort_mode": {
     "type": "radiogroup",
-    "default": "recent",
+    "default": "uses",
     "description": "Sort prompts by",
     "tooltip": "Favorites always appear first.",
     "options": {
