@@ -1372,6 +1372,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
     this.setHeader(_("Prompt Vault"));
 
     this._loadData();
+    this._watchVaultFile();
     this._applyDefaultFilter();
     this._buildUi();
     this._buildContextMenu();
@@ -1805,6 +1806,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
   }
 
   _saveData({ backup = false } = {}) {
+    this._lastSelfSave = Date.now();
     const lock = this._acquireDataLock();
     const mayWrite =
       typeof PvCore.shouldWriteAfterLockAttempt === "function"
@@ -1890,12 +1892,6 @@ class PromptVaultDesklet extends Desklet.Desklet {
     this._headerRow.add(this._countBadge, { expand: false, y_fill: false, y_align: St.Align.MIDDLE });
     this._root.add(this._headerRow, { x_fill: true });
 
-    this._howto = new St.Label({
-      text: _("Click a prompt to copy it. Paste with Ctrl+V."),
-      style_class: "prompt-vault-howto",
-    });
-    this._howto.clutter_text.line_wrap = true;
-    this._root.add(this._howto, { x_fill: true });
 
     // ---- List view --------------------------------------------------------
     this._listPanel = new St.BoxLayout({ vertical: true, style_class: "prompt-vault-list-panel" });
@@ -2229,10 +2225,69 @@ class PromptVaultDesklet extends Desklet.Desklet {
   }
 
   _openEditor(existing) {
-    if (this._editDialog) return;
-    this._releaseGrab();
-    this._editDialog = new PromptEditDialog(this, existing);
-    this._editDialog.open();
+    // Editing lives in the standalone app — a real toolkit where paste,
+    // multiline editing and scrolling actually work. The desklet is the
+    // retrieval surface (search, click, paste); the app is the writing desk.
+    // The vault file monitor keeps both views in sync automatically.
+    const appPath = this._resolveBinScript("prompt-vault");
+    if (!appPath) {
+      this._setStatus(_("Standalone app not found — run ./install.sh first."), true);
+      return;
+    }
+    try {
+      const launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.NONE);
+      const dataDir = this._getDataDir();
+      if (dataDir !== this._getDefaultDataDir()) {
+        launcher.setenv("PROMPT_VAULT_DATA_DIR", dataDir, true);
+      }
+      launcher.spawnv([appPath]);
+      this._setStatus(
+        existing
+          ? _("Edit in the Prompt Vault window — changes appear here automatically.")
+          : _("Write your prompt in the Prompt Vault window — it appears here automatically.")
+      );
+    } catch (e) {
+      global.logError(`[Prompt Vault] Could not launch app: ${e}`);
+      this._setStatus(_("Could not open the Prompt Vault app."), true);
+    }
+  }
+
+  // Watch prompts.json for external writes (standalone app, CLI, imports) and
+  // reload so the desklet never shows a stale vault. Own writes (e.g. usage
+  // counting on copy) are suppressed via _lastSelfSave.
+  _watchVaultFile() {
+    try {
+      const file = Gio.File.new_for_path(this._getPromptsPath());
+      this._vaultMonitor = file.monitor_file(Gio.FileMonitorFlags.NONE, null);
+      this._vaultMonitor.connect("changed", (_m, _f, _o, eventType) => {
+        if (this._destroyed) return;
+        if (
+          eventType !== Gio.FileMonitorEvent.CHANGES_DONE_HINT &&
+          eventType !== Gio.FileMonitorEvent.CREATED
+        ) {
+          return;
+        }
+        if (this._lastSelfSave && Date.now() - this._lastSelfSave < 1500) return;
+        if (this._vaultReloadPending) return;
+        this._vaultReloadPending = true;
+        this._addTimeout(400, () => {
+          this._vaultReloadPending = false;
+          if (this._destroyed) return GLib.SOURCE_REMOVE;
+          if (this._lastSelfSave && Date.now() - this._lastSelfSave < 1500) {
+            return GLib.SOURCE_REMOVE;
+          }
+          try {
+            this._loadData();
+            this._renderList();
+          } catch (e) {
+            global.logError(`[Prompt Vault] Vault reload failed: ${e}`);
+          }
+          return GLib.SOURCE_REMOVE;
+        });
+      });
+    } catch (e) {
+      global.logWarning(`[Prompt Vault] Could not watch vault file: ${e}`);
+    }
   }
 
   _getPanelWidth() {
@@ -3069,17 +3124,6 @@ class PromptVaultDesklet extends Desklet.Desklet {
       }
     }
 
-    if (this.show_usage && prompt.useCount) {
-      const usage = passthroughLabel(
-        new St.Label({
-          text: `${prompt.useCount}×`,
-          style_class: "prompt-vault-row-usage",
-        })
-      );
-      new Tooltips.Tooltip(usage, _("Used {count} times").replace("{count}", prompt.useCount));
-      chips.add(usage, { expand: false, y_align: St.Align.MIDDLE, y_fill: false });
-      row._pvUsageLabel = usage;
-    }
     body.add(chips, { x_fill: true, expand: false });
 
     const copyTip = _("Copy") + ": " + prompt.title;
@@ -3102,13 +3146,6 @@ class PromptVaultDesklet extends Desklet.Desklet {
     row.add(body, { expand: true, x_fill: true });
 
     const actions = new St.BoxLayout({ vertical: false, style_class: "prompt-vault-actions" });
-    const copyBtn = this._mkIconBtn(
-      "edit-copy-symbolic",
-      copyTip,
-      () => this._copyPrompt(prompt, row),
-      "prompt-vault-row-copy"
-    );
-    actions.add(copyBtn, { expand: false, y_fill: false, y_align: St.Align.START });
     const moreBtn = this._mkIconBtn("open-menu-symbolic", _("More actions"), () => {
       this._openRowMoreMenu(moreBtn, prompt, row);
     });
@@ -3621,6 +3658,15 @@ class PromptVaultDesklet extends Desklet.Desklet {
     this._destroyed = true;
     this._closeRowMenu();
     this._releaseGrab();
+
+    if (this._vaultMonitor) {
+      try {
+        this._vaultMonitor.cancel();
+      } catch (e) {
+        /* ignore */
+      }
+      this._vaultMonitor = null;
+    }
 
     if (this._importProc) {
       try {

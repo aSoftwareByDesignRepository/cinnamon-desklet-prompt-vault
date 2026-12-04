@@ -44,10 +44,9 @@
 }
 
 .prompt-vault-count-badge {
-  font-size: 0.85em;
-  color: #ffffff;
-  background-color: #2f62c4;
-  padding: 3px 12px;
+  font-size: 0.8em;
+  color: rgba(255, 255, 255, 0.75);
+  padding: 3px 4px;
   border-radius: 11px;
 }
 
@@ -281,17 +280,17 @@
 }
 
 .prompt-vault-toolbar-compact .prompt-vault-toolbar-btn {
-  padding: 10px 12px;
-  min-height: 44px;
+  padding: 7px 12px;
+  min-height: 34px;
 }
 
 .prompt-vault-toolbar-btn {
-  padding: 8px 10px;
-  min-height: 40px;
-  border-radius: 10px;
-  background-color: rgba(255, 255, 255, 0.09);
-  border: 2px solid rgba(255, 255, 255, 0.14);
-  color: #eef0f4;
+  padding: 6px 10px;
+  min-height: 34px;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 2px solid transparent;
+  color: #c9cdd6;
   font-size: 0.88em;
 }
 

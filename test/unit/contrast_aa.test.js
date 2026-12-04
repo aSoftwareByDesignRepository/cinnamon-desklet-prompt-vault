@@ -72,10 +72,10 @@ describe("stylesheet must not reintroduce failing primary blues", () => {
     );
     // Desklets are mouse-operated desktop surfaces: 44px touch targets made
     // list rows unusably tall. Row icon buttons may be compact (≥30px) because
-    // the row itself is a large click target; toolbar/dialog primary controls
-    // keep the generous ≥40px sizing.
+    // the row itself is a large click target; toolbar primary controls keep a
+    // comfortable ≥34px sizing.
     assert.match(css, /\.prompt-vault-icon-btn\s*\{[^}]*min-width:\s*30px/s);
     assert.match(css, /\.prompt-vault-icon-btn\s*\{[^}]*min-height:\s*30px/s);
-    assert.match(css, /\.prompt-vault-toolbar-btn\s*\{[^}]*min-height:\s*40px/s);
+    assert.match(css, /\.prompt-vault-toolbar-btn\s*\{[^}]*min-height:\s*34px/s);
   });
 });
