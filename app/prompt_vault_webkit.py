@@ -24,6 +24,10 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
 
+# WM_CLASS must match StartupWMClass in the desktop entry ("prompt-vault") or
+# the taskbar cannot associate the window with its application icon.
+GLib.set_prgname("prompt-vault")
+
 APP_DIR = Path(__file__).resolve().parent
 WEB_DIR = APP_DIR / "web"
 sys.path.insert(0, str(APP_DIR))
