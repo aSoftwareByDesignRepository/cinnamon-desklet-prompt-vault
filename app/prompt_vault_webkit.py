@@ -102,6 +102,7 @@ class PromptVaultApp(Gtk.Application):
         )
         self.window: Gtk.ApplicationWindow | None = None
         self.webview: WebKit2.WebView | None = None
+        self._start_minimized = False
         self.bridge = bridge.VaultBridge(copy_text=copy_text)
 
     def do_startup(self):
@@ -124,6 +125,15 @@ class PromptVaultApp(Gtk.Application):
         self._build_ui()
         self.window.show_all()
         self.window.present()
+        if self._start_minimized:
+            def _iconify_once():
+                try:
+                    if self.window:
+                        self.window.iconify()
+                except Exception:
+                    pass
+                return GLib.SOURCE_REMOVE
+            GLib.timeout_add(200, _iconify_once)
 
     def _js(self, code: str) -> None:
         if not self.webview:
@@ -342,11 +352,17 @@ def build_app_for_tests() -> PromptVaultApp:
     return app
 
 
+MINIMIZED_FLAGS = ("--minimized", "--minimised", "--start-hidden")
+
+
 def main() -> int:
     # Ensure data dir exists with safe modes early.
     vault.ensure_data_dir()
+    minimized = any(a in MINIMIZED_FLAGS for a in sys.argv[1:])
+    argv = [sys.argv[0]] + [a for a in sys.argv[1:] if a not in MINIMIZED_FLAGS]
     app = PromptVaultApp()
-    return app.run(sys.argv)
+    app._start_minimized = minimized
+    return app.run(argv)
 
 
 if __name__ == "__main__":
