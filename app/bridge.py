@@ -70,6 +70,7 @@ def _prompt_public(p: dict[str, Any]) -> dict[str, Any]:
         "tags": list(p.get("tags") or []),
         "notes": p.get("notes") or "",
         "favorite": bool(p.get("favorite")),
+        "archived": bool(p.get("archived")),
         "hotkeySlot": vault.normalize_slot(p.get("hotkeySlot")),
         "useCount": int(p.get("useCount") or 0),
         "updatedAt": p.get("updatedAt"),
@@ -87,6 +88,7 @@ class VaultBridge:
             "upsert",
             "delete",
             "toggle_favorite",
+            "set_archived",
             "copy",
             "backup",
             "import_merge",
@@ -123,7 +125,8 @@ class VaultBridge:
     def _op_list(self, msg: dict[str, Any]) -> dict[str, Any]:
         prompts = vault.load_prompts()
         query = _as_str(msg.get("query"), 500)
-        favorites_only = bool(msg.get("favoritesOnly"))
+        archived_only = bool(msg.get("archivedOnly"))
+        favorites_only = bool(msg.get("favoritesOnly")) and not archived_only
         # Favorites and category are mutually exclusive (desklet parity).
         category = ""
         if not favorites_only:
@@ -137,24 +140,50 @@ class VaultBridge:
             favorites_only=favorites_only,
             category=category,
             sort_mode=sort_mode,
+            archived_only=archived_only,
         )
-        categories = vault.list_categories(prompts)
+        active_prompts = [p for p in prompts if not p.get("archived")]
+        archived_prompts = [p for p in prompts if p.get("archived")]
+        categories = vault.list_categories(active_prompts, include_archived=False)
         counts: dict[str, int] = {}
-        for p in prompts:
+        source_for_counts = archived_prompts if archived_only else active_prompts
+        for p in source_for_counts:
             c = (p.get("category") or "General").strip() or "General"
             counts[c] = counts.get(c, 0) + 1
         category_rows = [{"name": c, "count": counts.get(c, 0)} for c in categories]
         # If the UI still has a stale category selected, say so explicitly.
-        category_missing = bool(category) and category not in categories
+        category_missing = bool(category) and category not in (
+            vault.list_categories(archived_prompts, include_archived=True)
+            if archived_only
+            else categories
+        )
+        by_slot: dict[int, dict[str, Any]] = {}
+        for p in active_prompts:
+            s = vault.normalize_slot(p.get("hotkeySlot"))
+            if s and s not in by_slot:
+                by_slot[s] = p
+        key_assignments = []
+        for n in range(1, 10):
+            p = by_slot.get(n)
+            key_assignments.append(
+                {
+                    "slot": n,
+                    "id": p.get("id") if p else None,
+                    "title": p.get("title") if p else None,
+                }
+            )
         return _ok(
             {
                 "prompts": [_prompt_public(p) for p in filtered],
-                "total": len(prompts),
-                "favorites": sum(1 for p in prompts if p.get("favorite")),
+                "total": len(active_prompts),
+                "archivedTotal": len(archived_prompts),
+                "favorites": sum(1 for p in active_prompts if p.get("favorite")),
                 "categories": categories,
                 "categoryRows": category_rows,
                 "category": category,
                 "categoryMissing": category_missing,
+                "archivedOnly": archived_only,
+                "keyAssignments": key_assignments,
                 "sortMode": sort_mode,
                 "sortModes": [
                     {"id": "recent", "label": "Recently used"},
@@ -217,6 +246,25 @@ class VaultBridge:
         p = next((x for x in prompts if x.get("id") == pid), None)
         return _ok({"prompt": _prompt_public(p) if p else None})
 
+    def _op_set_archived(self, msg: dict[str, Any]) -> dict[str, Any]:
+        pid = msg.get("id")
+        if not vault.is_safe_prompt_id(pid):
+            return _err("invalid id", "bad_request")
+        archived = bool(msg.get("archived"))
+        found = {"seen": False}
+
+        def mutator(disk: list) -> list:
+            if not any(p.get("id") == pid for p in disk):
+                return disk
+            found["seen"] = True
+            return vault.set_archived(disk, pid, archived)
+
+        prompts = vault.mutate_prompts(mutator)
+        if not found["seen"]:
+            return _err("Prompt not found.", "not_found")
+        p = next((x for x in prompts if x.get("id") == pid), None)
+        return _ok({"prompt": _prompt_public(p) if p else None})
+
     def _op_copy(self, msg: dict[str, Any]) -> dict[str, Any]:
         pid = msg.get("id")
         text = None
@@ -242,9 +290,26 @@ class VaultBridge:
                 pass
         return _ok({"title": title})
 
-    def _op_backup(self, _msg: dict[str, Any]) -> dict[str, Any]:
+    def _op_backup(self, msg: dict[str, Any]) -> dict[str, Any]:
         stamp = vault.iso_now().replace(":", "").replace("+", "")
-        path = vault.data_dir() / f"prompts-backup-{stamp}.json"
+        default = vault.data_dir() / f"prompts-backup-{stamp}.json"
+        path = default
+        # Only the native GTK save dialog may choose an arbitrary destination.
+        if msg.get("_fromChooser"):
+            raw_path = _as_str(msg.get("path"), 4096)
+            if not raw_path or "\x00" in raw_path:
+                return _err("No file selected.", "bad_request")
+            candidate = Path(raw_path).expanduser()
+            try:
+                resolved = candidate.resolve()
+            except OSError:
+                return _err("Invalid path.", "bad_request")
+            # Never write through a symlink target chosen implicitly.
+            if candidate.exists() and candidate.is_symlink():
+                return _err("Refusing to write through a symlink.", "bad_request")
+            if resolved.exists() and resolved.is_dir():
+                return _err("Please choose a file name.", "bad_request")
+            path = resolved
         vault.export_copy(path)
         return _ok({"path": str(path), "name": path.name})
 

@@ -1342,6 +1342,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
     this._categoryFilter = "all";
     this._tagFilter = "";
     this._favoritesOnly = false;
+    this._archivedOnly = false;
     this._statusTimeoutId = 0;
     this._flashTimeouts = new Set();
     this._timeouts = new Set();
@@ -1388,6 +1389,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
       PvCore.uniqueCategories(this._prompts)
     );
     this._favoritesOnly = resolved.favoritesOnly;
+    this._archivedOnly = !!resolved.archivedOnly;
     this._categoryFilter = resolved.categoryFilter;
   }
 
@@ -2791,6 +2793,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
   _currentListFilter() {
     return {
       favoritesOnly: !!this._favoritesOnly,
+      archivedOnly: !!this._archivedOnly,
       categoryFilter: this._categoryFilter || "all",
       tagFilter: this._tagFilter || "",
     };
@@ -2799,6 +2802,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
   _filteredPrompts() {
     return PvCore.filterAndSortPrompts(this._prompts, {
       favoritesOnly: this._favoritesOnly,
+      archivedOnly: this._archivedOnly,
       categoryFilter: this._categoryFilter,
       tagFilter: this._tagFilter,
       searchQuery: this._searchQuery,
@@ -2818,6 +2822,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
       return;
     }
     this._favoritesOnly = next.favoritesOnly;
+    this._archivedOnly = !!next.archivedOnly;
     this._categoryFilter = next.categoryFilter;
     this._tagFilter = next.tagFilter || "";
     this._renderList();
@@ -2964,12 +2969,22 @@ class PromptVaultDesklet extends Desklet.Desklet {
 
     this._mkFilterChip(_("All"), { type: "all" });
 
-    const favCount = this._prompts.filter((p) => p.favorite).length;
+    const activePrompts = (this._prompts || []).filter((p) => !p.archived);
+    const favCount = activePrompts.filter((p) => p.favorite).length;
+    const archivedCount = (this._prompts || []).filter((p) => !!p.archived).length;
     const panelW = this._getPanelWidth();
     // Narrow panels: short labels + fewer category chips so text stays readable.
     const narrow = panelW > 0 && panelW < 400;
     const favLabel = "★" + (favCount ? " " + favCount : "");
     this._mkFilterChip(favLabel, { type: "favorites" }, "prompt-vault-chip-fav");
+
+    const archLabel = _("Archived") + (archivedCount ? " " + archivedCount : "");
+    this._mkFilterChip(archLabel, { type: "archived" }, "prompt-vault-chip-archived");
+
+    if (this._archivedOnly) {
+      // Keep archive view simple and focused.
+      return;
+    }
 
     const cats = this._getCategories();
     const selectedCat =
@@ -3006,6 +3021,7 @@ class PromptVaultDesklet extends Desklet.Desklet {
   _rebuildTagChips() {
     if (!this._tagRow) return;
     this._tagRow.destroy_all_children();
+    if (this._archivedOnly) return;
     const counts = PvCore.tagCounts(this._prompts);
     const allTags = PvCore.topTags(this._prompts);
     if (!allTags.length) return;
@@ -3312,7 +3328,13 @@ class PromptVaultDesklet extends Desklet.Desklet {
       addItem(_("Edit"), () => this._openEditor(prompt));
       addItem(_("Duplicate"), () => this._duplicatePrompt(prompt));
       menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-      addItem(_("Delete"), () => this._deletePrompt(prompt));
+      if (prompt.archived) {
+        addItem(_("Restore"), () => this._setPromptArchived(prompt, false));
+        addItem(_("Delete permanently"), () => this._deletePrompt(prompt, { permanent: true }));
+      } else {
+        addItem(_("Archive"), () => this._setPromptArchived(prompt, true));
+        addItem(_("Delete"), () => this._deletePrompt(prompt));
+      }
 
       menu.connect("open-state-changed", (_m, isOpen) => {
         if (!isOpen) {
@@ -3433,22 +3455,39 @@ class PromptVaultDesklet extends Desklet.Desklet {
     }
   }
 
-  _deletePrompt(prompt) {
+  _setPromptArchived(prompt, archived) {
+    const idx = this._prompts.findIndex((p) => p.id === prompt.id);
+    if (idx < 0) return;
+    const next = Object.assign({}, this._prompts[idx], {
+      archived: !!archived,
+      updatedAt: _nowIso(),
+    });
+    if (next.archived) next.hotkeySlot = 0;
+    this._prompts[idx] = next;
+    if (this._saveData({ backup: true })) {
+      this._renderList();
+      this._setStatus(next.archived ? _("Archived — out of the way. Its paste key was removed.") : _("Restored to your vault."));
+    }
+  }
+
+  _deletePrompt(prompt, opts) {
+    opts = opts || {};
+    const permanent = !!opts.permanent || !!prompt.archived;
     const doDelete = () => {
       if (!this._deletedVaultIds) this._deletedVaultIds = new Set();
       this._deletedVaultIds.add(prompt.id);
       this._prompts = this._prompts.filter((p) => p.id !== prompt.id);
       if (this._saveData({ backup: true })) {
         this._renderList();
-        this._setStatus(_("Prompt deleted."));
+        this._setStatus(permanent ? _("Prompt deleted permanently.") : _("Prompt deleted."));
       }
     };
 
     if (this.confirm_delete) {
-      const dialog = new ModalDialog.ConfirmDialog(
-        _("Delete this prompt?") + "\n\n“" + prompt.title + "”",
-        () => doDelete()
-      );
+      const msg = permanent
+        ? _("Delete this prompt permanently?") + "\n\n“" + prompt.title + "”\n\n" + _("This cannot be undone.")
+        : _("Delete this prompt?") + "\n\n“" + prompt.title + "”\n\n" + _("Tip: use Archive if you might need it later.");
+      const dialog = new ModalDialog.ConfirmDialog(msg, () => doDelete());
       this._trackDialog(dialog);
       dialog.open();
     } else {

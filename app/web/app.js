@@ -5,8 +5,11 @@
   const state = {
     query: "",
     favoritesOnly: false,
+    archivedOnly: false,
     category: "",
     categories: [],
+    archivedTotal: 0,
+    keyAssignments: [],
     sortMode: localStorage.getItem("prompt-vault.sortMode") || "recent",
     theme: localStorage.getItem("prompt-vault.theme") || "dark",
     editing: null,
@@ -21,6 +24,8 @@
     search: document.getElementById("search"),
     filterAll: document.getElementById("filter-all"),
     filterFav: document.getElementById("filter-fav"),
+    filterArchived: document.getElementById("filter-archived"),
+    archivedCount: document.getElementById("archived-count"),
     filtersCats: document.getElementById("filters-cats"),
     filtersCatsWrap: document.getElementById("filters-cats-wrap"),
     filterHint: document.getElementById("filter-hint"),
@@ -34,6 +39,13 @@
     keysBannerText: document.getElementById("keys-banner-text"),
     btnEnableKeys: document.getElementById("btn-enable-keys"),
     btnDismissKeys: document.getElementById("btn-dismiss-keys"),
+    keysSheet: document.getElementById("keys-sheet"),
+    keysBackdrop: document.getElementById("keys-backdrop"),
+    keysClose: document.getElementById("keys-close"),
+    keysDone: document.getElementById("keys-done"),
+    keysSetup: document.getElementById("keys-setup"),
+    keysList: document.getElementById("keys-list"),
+    keysStatus: document.getElementById("keys-status"),
     editor: document.getElementById("editor"),
     editorBackdrop: document.getElementById("editor-backdrop"),
     editorTitle: document.getElementById("editor-title"),
@@ -122,6 +134,10 @@
     try {
       const result = await callHost(Object.assign({ op: op }, fields || {}));
       if (!result || result.ok === false) {
+        if (result && result.code === "cancelled") {
+          setStatus((result.error) || "Cancelled.", "");
+          return null;
+        }
         setStatus((result && result.error) || "Something went wrong.", "error");
         return null;
       }
@@ -231,6 +247,17 @@
   function emptyState(hasFilter) {
     const wrap = document.createElement("div");
     wrap.className = "empty";
+    if (state.archivedOnly) {
+      wrap.innerHTML =
+        "<h2>" +
+        (state.query.trim() ? "No archived match" : "Archive is empty") +
+        "</h2><p>" +
+        (state.query.trim()
+          ? "Try a different search, or go back to All."
+          : "When you archive a prompt, it leaves the main list but stays here so you can bring it back anytime.") +
+        '</p><button type="button" class="btn btn-primary" data-action="show-all">Back to All</button>';
+      return wrap;
+    }
     wrap.innerHTML =
       "<h2>" +
       (hasFilter ? "Nothing matches" : "No prompts yet") +
@@ -244,7 +271,9 @@
 
   function updateFilterHint() {
     if (!el.filterHint) return;
-    if (state.favoritesOnly) {
+    if (state.archivedOnly) {
+      el.filterHint.textContent = "Superseded prompts — out of the way, still kept safe";
+    } else if (state.favoritesOnly) {
       el.filterHint.textContent = "Only starred prompts";
     } else if (state.category) {
       el.filterHint.textContent = "Category: " + state.category;
@@ -254,12 +283,23 @@
   }
 
   function syncPrimaryChips() {
-    const allOn = !state.favoritesOnly && !state.category;
-    const favOn = state.favoritesOnly;
+    const allOn = !state.favoritesOnly && !state.archivedOnly && !state.category;
+    const favOn = state.favoritesOnly && !state.archivedOnly;
+    const archOn = state.archivedOnly;
     el.filterAll.classList.toggle("chip-active", allOn);
     el.filterFav.classList.toggle("chip-active", favOn);
+    el.filterArchived.classList.toggle("chip-active", archOn);
     el.filterAll.setAttribute("aria-pressed", allOn ? "true" : "false");
     el.filterFav.setAttribute("aria-pressed", favOn ? "true" : "false");
+    el.filterArchived.setAttribute("aria-pressed", archOn ? "true" : "false");
+    if (el.archivedCount) {
+      const n = Number(state.archivedTotal) || 0;
+      el.archivedCount.textContent = n ? String(n) : "";
+      el.archivedCount.hidden = !n;
+    }
+    if (el.filtersCatsWrap) {
+      el.filtersCatsWrap.hidden = archOn || !state.categories.length;
+    }
     updateFilterHint();
   }
 
@@ -302,11 +342,12 @@
       }
       btn.addEventListener("click", function () {
         // Second tap on the active category returns to All (forgiving).
-        if (!state.favoritesOnly && state.category === cat) {
+        if (!state.favoritesOnly && !state.archivedOnly && state.category === cat) {
           setFilterAll();
           return;
         }
         state.favoritesOnly = false;
+        state.archivedOnly = false;
         state.category = cat;
         syncPrimaryChips();
         refresh();
@@ -317,6 +358,7 @@
 
   function setFilterAll() {
     state.favoritesOnly = false;
+    state.archivedOnly = false;
     state.category = "";
     syncPrimaryChips();
     refresh();
@@ -324,6 +366,15 @@
 
   function setFilterFav() {
     state.favoritesOnly = true;
+    state.archivedOnly = false;
+    state.category = "";
+    syncPrimaryChips();
+    refresh();
+  }
+
+  function setFilterArchived() {
+    state.archivedOnly = true;
+    state.favoritesOnly = false;
     state.category = "";
     syncPrimaryChips();
     refresh();
@@ -331,7 +382,7 @@
 
   function cardFor(p) {
     const card = document.createElement("article");
-    card.className = "card";
+    card.className = "card" + (p.archived ? " card-archived" : "");
     card.dataset.id = p.id;
 
     const top = document.createElement("div");
@@ -339,10 +390,16 @@
     const title = document.createElement("h3");
     title.className = "card-title";
     title.innerHTML =
-      (p.favorite ? '<span class="star" aria-hidden="true">★</span>' : "") +
+      (p.favorite && !p.archived ? '<span class="star" aria-hidden="true">★</span>' : "") +
       escapeHtml(p.title || "Untitled");
     top.appendChild(title);
-    if (p.hotkeySlot) {
+    if (p.archived) {
+      const badge = document.createElement("span");
+      badge.className = "badge badge-archived";
+      badge.textContent = "Archived";
+      badge.title = "This prompt is archived — out of the main list";
+      top.appendChild(badge);
+    } else if (p.hotkeySlot) {
       const badge = document.createElement("span");
       badge.className = "badge";
       badge.textContent = "Key " + p.hotkeySlot;
@@ -366,24 +423,37 @@
 
     const actions = document.createElement("div");
     actions.className = "actions";
-    actions.innerHTML =
-      '<button type="button" class="btn btn-copy" data-action="copy" aria-label="Copy ' +
-      escapeHtml(p.title || "prompt") +
-      '">Copy</button>' +
-      '<button type="button" class="btn" data-action="edit" aria-label="Edit ' +
-      escapeHtml(p.title || "prompt") +
-      '">Edit</button>' +
-      '<button type="button" class="btn btn-fav' +
-      (p.favorite ? " on" : "") +
-      '" data-action="fav" aria-label="' +
-      (p.favorite ? "Remove favorite " : "Star ") +
-      escapeHtml(p.title || "prompt") +
-      '">' +
-      (p.favorite ? "★" : "☆") +
-      "</button>" +
-      '<button type="button" class="btn btn-danger" data-action="delete" aria-label="Delete ' +
-      escapeHtml(p.title || "prompt") +
-      '">Delete</button>';
+    if (p.archived) {
+      actions.innerHTML =
+        '<button type="button" class="btn btn-copy" data-action="copy" aria-label="Copy ' +
+        escapeHtml(p.title || "prompt") +
+        '">Copy</button>' +
+        '<button type="button" class="btn btn-restore" data-action="restore" aria-label="Restore ' +
+        escapeHtml(p.title || "prompt") +
+        '">Restore</button>' +
+        '<button type="button" class="btn btn-danger" data-action="delete" aria-label="Delete ' +
+        escapeHtml(p.title || "prompt") +
+        ' permanently">Delete</button>';
+    } else {
+      actions.innerHTML =
+        '<button type="button" class="btn btn-copy" data-action="copy" aria-label="Copy ' +
+        escapeHtml(p.title || "prompt") +
+        '">Copy</button>' +
+        '<button type="button" class="btn" data-action="edit" aria-label="Edit ' +
+        escapeHtml(p.title || "prompt") +
+        '">Edit</button>' +
+        '<button type="button" class="btn btn-fav' +
+        (p.favorite ? " on" : "") +
+        '" data-action="fav" aria-label="' +
+        (p.favorite ? "Remove favorite " : "Star ") +
+        escapeHtml(p.title || "prompt") +
+        '">' +
+        (p.favorite ? "★" : "☆") +
+        "</button>" +
+        '<button type="button" class="btn btn-archive" data-action="archive" aria-label="Archive ' +
+        escapeHtml(p.title || "prompt") +
+        '">Archive</button>';
+    }
     card.appendChild(actions);
     return card;
   }
@@ -392,13 +462,18 @@
     const data = await api("list", {
       query: state.query,
       favoritesOnly: state.favoritesOnly,
-      category: state.favoritesOnly ? "" : state.category,
+      archivedOnly: state.archivedOnly,
+      category: state.favoritesOnly || state.archivedOnly ? "" : state.category,
       sortMode: state.sortMode,
     });
     if (!data) return;
 
+    state.archivedTotal = Number(data.archivedTotal) || 0;
+    state.keyAssignments = Array.isArray(data.keyAssignments) ? data.keyAssignments : [];
+    if (el.keysSheet && !el.keysSheet.hidden) renderKeys();
+
     // Stale category (last prompt in that category deleted) → fall back to All.
-    if (data.categoryMissing && state.category) {
+    if (data.categoryMissing && state.category && !state.archivedOnly) {
       state.category = "";
       syncPrimaryChips();
       return refresh();
@@ -409,7 +484,7 @@
 
     el.list.innerHTML = "";
     const filtered =
-      !!state.query.trim() || state.favoritesOnly || !!state.category;
+      !!state.query.trim() || state.favoritesOnly || !!state.category || state.archivedOnly;
     if (!data.prompts.length) {
       el.list.appendChild(emptyState(filtered));
     } else {
@@ -419,18 +494,88 @@
     }
     if (!el.status.classList.contains("error") && !el.status.classList.contains("ok")) {
       var bits = [];
-      if (state.favoritesOnly) bits.push("Favorites");
+      if (state.archivedOnly) bits.push("Archived");
+      else if (state.favoritesOnly) bits.push("Favorites");
       else if (state.category) bits.push(state.category);
-      setStatus(
-        data.total
-          ? data.prompts.length +
-              " shown · " +
-              data.total +
-              " total" +
-              (bits.length ? " · " + bits.join(" · ") : "")
-          : "No prompts yet — tap + New"
-      );
+      if (state.archivedOnly) {
+        setStatus(
+          state.archivedTotal
+            ? data.prompts.length + " archived"
+            : "Archive is empty"
+        );
+      } else {
+        setStatus(
+          data.total
+            ? data.prompts.length +
+                " shown · " +
+                data.total +
+                " total" +
+                (bits.length ? " · " + bits.join(" · ") : "")
+            : "No prompts yet — tap + New"
+        );
+      }
     }
+  }
+
+  function renderKeys() {
+    if (!el.keysList) return;
+    el.keysList.innerHTML = "";
+    const rows =
+      state.keyAssignments && state.keyAssignments.length
+        ? state.keyAssignments
+        : [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (n) {
+            return { slot: n, id: null, title: null };
+          });
+    rows.forEach(function (row) {
+      const item = document.createElement("div");
+      item.className = "key-row" + (row.title ? "" : " is-empty");
+      const combo = document.createElement("div");
+      combo.className = "key-combo";
+      combo.textContent = "Super+Ctrl+" + row.slot;
+      const name = document.createElement("div");
+      name.className = "key-name";
+      name.textContent = row.title || "Not assigned";
+      name.title = row.title || "No prompt assigned to this key";
+      item.appendChild(combo);
+      item.appendChild(name);
+      el.keysList.appendChild(item);
+    });
+  }
+
+  function openKeysSheet() {
+    renderKeys();
+    if (el.keysStatus) {
+      el.keysStatus.textContent = "";
+      el.keysStatus.className = "keys-status";
+    }
+    if (el.keysBackdrop) el.keysBackdrop.hidden = false;
+    if (el.keysSheet) el.keysSheet.hidden = false;
+    if (el.keysDone) el.keysDone.focus();
+    syncPasteKeys({ announce: false }).then(function (status) {
+      if (!el.keysStatus) return;
+      if (status && status.ready) {
+        el.keysStatus.textContent = "Paste keys are on.";
+        el.keysStatus.className = "keys-status ok";
+        if (el.keysSetup) el.keysSetup.textContent = "Paste keys are on ✓";
+      } else if (status && !status.cinnamon) {
+        el.keysStatus.textContent = "Needs Linux Mint / Cinnamon.";
+        el.keysStatus.className = "keys-status";
+        if (el.keysSetup) el.keysSetup.hidden = true;
+      } else {
+        el.keysStatus.textContent = "Paste keys are not turned on yet.";
+        el.keysStatus.className = "keys-status";
+        if (el.keysSetup) {
+          el.keysSetup.hidden = false;
+          el.keysSetup.textContent = "Turn on paste keys";
+        }
+      }
+    });
+  }
+
+  function closeKeysSheet() {
+    if (el.keysBackdrop) el.keysBackdrop.hidden = true;
+    if (el.keysSheet) el.keysSheet.hidden = true;
+    if (el.btnShortcuts) el.btnShortcuts.focus();
   }
 
   function openEditor(prompt) {
@@ -457,8 +602,11 @@
 
   function openConfirm(prompt) {
     state.pendingDeleteId = prompt.id;
-    el.confirmText.textContent =
-      "Delete “" + (prompt.title || "Untitled") + "”? You can restore from Backup.";
+    const name = "“" + (prompt.title || "Untitled") + "”";
+    el.confirmText.textContent = prompt.archived
+      ? "Delete " + name + " permanently? This can’t be undone (a Backup can still help)."
+      : "Delete " + name + "? If you might need it later, cancel and use Archive instead. You can also restore from Backup.";
+    el.confirmOk.textContent = prompt.archived ? "Delete permanently" : "Delete";
     el.confirm.hidden = false;
     el.confirmBackdrop.hidden = false;
     el.confirmOk.focus();
@@ -505,6 +653,10 @@
       openEditor(null);
       return;
     }
+    if (action === "show-all") {
+      setFilterAll();
+      return;
+    }
     const card = btn.closest(".card");
     if (!card) return;
     const id = card.dataset.id;
@@ -515,7 +667,11 @@
         await refresh();
       }
     } else if (action === "edit") {
-      const data = await api("list", { query: "", favoritesOnly: false });
+      const data = await api("list", {
+        query: "",
+        favoritesOnly: false,
+        archivedOnly: state.archivedOnly,
+      });
       const prompt = data && data.prompts.find(function (p) {
         return p.id === id;
       });
@@ -526,11 +682,24 @@
         setStatus(data.prompt && data.prompt.favorite ? "Starred!" : "Unstarred.", "ok");
         await refresh();
       }
+    } else if (action === "archive") {
+      const data = await api("set_archived", { id: id, archived: true });
+      if (data) {
+        setStatus("Archived — out of the way. Its paste key was removed.", "ok");
+        await refresh();
+      }
+    } else if (action === "restore") {
+      const data = await api("set_archived", { id: id, archived: false });
+      if (data) {
+        setStatus("Restored to your vault.", "ok");
+        await refresh();
+      }
     } else if (action === "delete") {
       const title = card.querySelector(".card-title");
       openConfirm({
         id: id,
         title: title ? title.textContent.replace(/^★\s*/, "") : "prompt",
+        archived: state.archivedOnly,
       });
     }
   });
@@ -558,6 +727,7 @@
 
   el.filterAll.addEventListener("click", setFilterAll);
   el.filterFav.addEventListener("click", setFilterFav);
+  el.filterArchived.addEventListener("click", setFilterArchived);
 
   if (el.sortMode) {
     el.sortMode.addEventListener("change", function () {
@@ -587,15 +757,32 @@
       await refresh();
     }
   });
-  el.btnShortcuts.addEventListener("click", async function () {
-    localStorage.removeItem("prompt-vault.keysBannerDismissed");
-    const data = await api("ensure_shortcuts");
-    if (data && data.ready) {
-      markPasteKeysReady(data.message || "Paste keys ready.");
-    } else {
-      await syncPasteKeys({ forceBanner: true });
-    }
+  el.btnShortcuts.addEventListener("click", function () {
+    openKeysSheet();
   });
+  if (el.keysClose) el.keysClose.addEventListener("click", closeKeysSheet);
+  if (el.keysDone) el.keysDone.addEventListener("click", closeKeysSheet);
+  if (el.keysBackdrop) el.keysBackdrop.addEventListener("click", closeKeysSheet);
+  if (el.keysSetup) {
+    el.keysSetup.addEventListener("click", async function () {
+      localStorage.removeItem("prompt-vault.keysBannerDismissed");
+      const data = await api("ensure_shortcuts");
+      if (data && data.ready) {
+        markPasteKeysReady(data.message || "Paste keys ready.");
+        if (el.keysStatus) {
+          el.keysStatus.textContent = "Paste keys are on.";
+          el.keysStatus.className = "keys-status ok";
+        }
+        el.keysSetup.textContent = "Paste keys are on ✓";
+      } else {
+        await syncPasteKeys({ forceBanner: true });
+        if (el.keysStatus) {
+          el.keysStatus.textContent = "Could not turn on paste keys. Try the button below after install.";
+          el.keysStatus.className = "keys-status";
+        }
+      }
+    });
+  }
   if (el.btnEnableKeys) {
     el.btnEnableKeys.addEventListener("click", async function () {
       localStorage.removeItem("prompt-vault.keysBannerDismissed");
@@ -621,6 +808,7 @@
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape") {
       if (!el.confirm.hidden) closeConfirm();
+      else if (el.keysSheet && !el.keysSheet.hidden) closeKeysSheet();
       else if (!el.editor.hidden) closeEditor();
       return;
     }

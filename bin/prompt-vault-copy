@@ -120,6 +120,11 @@ def _normalize_slot(raw: Any) -> int:
 
 def _find_by_slot(prompts: list[dict[str, Any]], slot: int) -> dict[str, Any] | None:
     for p in prompts:
+        if not isinstance(p, dict):
+            continue
+        # Archived prompts are superseded and must not be pasted by hotkey.
+        if p.get("archived"):
+            continue
         if _normalize_slot(p.get("hotkeySlot")) == slot:
             return p
     return None

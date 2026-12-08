@@ -18,6 +18,8 @@ Both share the same vault (`~/.local/share/prompt-vault@alex/`).
 - **Store prompts** with a title, category, tags, optional notes, and the text.
 - **Search** across title, category, tags, notes and text as you type.
 - **Filter** by category or by **Favorites** with one click.
+- **Archive superseded prompts** — move old prompts to **Archived** so they leave
+  the main list but stay safe. Restore them anytime, or delete permanently from Archive.
 - **Copy** to the clipboard by clicking a prompt (or the copy button). A green
   flash and a status line confirm it.
 - **Always copy raw** (default) — prompts are copied exactly as stored. Turn off
@@ -27,9 +29,9 @@ Both share the same vault (`~/.local/share/prompt-vault@alex/`).
 - **Global keyboard shortcuts** — assign each prompt to slot 1–9, install shortcuts once,
   then press **Super+Ctrl+1** … **Super+Ctrl+9** to **paste** that prompt
   into whatever field is focused (also copied to the clipboard; raw text, no `{{placeholder}}` fill).
-- **Favorites, duplicate, edit, delete** — edit opens a proper dialog; optional
-  template fill stays inline when *Always copy raw* is off, with optional delete
-  confirmation.
+- **Favorites, duplicate, edit, archive** — edit opens a proper dialog; optional
+  template fill stays inline when *Always copy raw* is off. Deleting is available
+  from Archive (permanent) to prevent accidents.
 - **Backup & restore** — export a timestamped JSON file; import via a file picker
   (zenity) or, if zenity is missing, `import.json` then the newest `*.json` in the
   data folder. A rolling auto-backup is written on each change **when that
@@ -170,6 +172,7 @@ use Import to restore. Samples are only written on a truly empty first run.
   "tags": ["string"],
   "notes": "string",
   "favorite": false,
+  "archived": false,
   "hotkeySlot": 0,
   "createdAt": "ISO-8601",
   "updatedAt": "ISO-8601",

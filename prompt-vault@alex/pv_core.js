@@ -258,6 +258,7 @@ function sanitizePrompt(raw, deps) {
   }
   var p = isPlainObject(raw) ? raw : {};
   var now = deps.now();
+  var archived = !!p.archived;
   return {
     id: isSafePromptId(p.id) ? p.id : deps.uuid(),
     title: clampStr(asStr(p.title).trim() || "Untitled", LIMITS.title),
@@ -266,7 +267,9 @@ function sanitizePrompt(raw, deps) {
     tags: normalizeTags(p.tags),
     notes: clampStr(asStr(p.notes), LIMITS.notes),
     favorite: !!p.favorite,
-    hotkeySlot: normalizeHotkeySlot(p.hotkeySlot),
+    archived: archived,
+    // Archived prompts must not keep a global paste-key slot.
+    hotkeySlot: archived ? 0 : normalizeHotkeySlot(p.hotkeySlot),
     createdAt: asIso(p.createdAt) || now,
     updatedAt: asIso(p.updatedAt) || asIso(p.createdAt) || now,
     lastUsedAt: asIso(p.lastUsedAt),
@@ -410,7 +413,8 @@ function buildPromptCommit(prompts, existing, values, deps) {
   }
   values = isPlainObject(values) ? values : {};
   var list = Array.isArray(prompts) ? prompts : [];
-  var slot = normalizeHotkeySlot(values.hotkeySlot);
+  var archived = !!(existing && existing.archived) || !!values.archived;
+  var slot = archived ? 0 : normalizeHotkeySlot(values.hotkeySlot);
   var keepId = existing && isSafePromptId(existing.id) ? existing.id : null;
   var now = deps.now();
 
@@ -1123,9 +1127,14 @@ function filterAndSortPrompts(prompts, opts) {
   opts = opts || {};
   var items = (prompts || []).slice();
   var favoritesOnly = !!opts.favoritesOnly;
+  var archivedOnly = !!opts.archivedOnly;
   var categoryFilter = opts.categoryFilter || "all";
   var searchQuery = asStr(opts.searchQuery).trim().toLowerCase();
   var mode = opts.sortMode || "recent";
+
+  items = items.filter(function (p) {
+    return archivedOnly ? !!p.archived : !p.archived;
+  });
 
   if (favoritesOnly) {
     items = items.filter(function (p) {
@@ -1176,11 +1185,16 @@ function filterAndSortPrompts(prompts, opts) {
   return items;
 }
 
-function uniqueCategories(prompts) {
+function uniqueCategories(prompts, opts) {
+  opts = opts || {};
+  var includeArchived = !!opts.includeArchived;
   var set = {};
   var list = prompts || [];
   for (var i = 0; i < list.length; i++) {
-    if (list[i].category) set[list[i].category] = true;
+    var p = list[i];
+    if (!p) continue;
+    if (!includeArchived && p.archived) continue;
+    if (p.category) set[p.category] = true;
   }
   return Object.keys(set).sort(function (a, b) {
     return a.localeCompare(b);
@@ -1263,11 +1277,16 @@ function resolveDefaultFilter(mode, categoryName, knownCategories) {
 /**
  * Count tag occurrences across prompts (exact, case-sensitive tags as stored).
  */
-function tagCounts(prompts) {
+function tagCounts(prompts, opts) {
+  opts = opts || {};
+  var includeArchived = !!opts.includeArchived;
   var counts = {};
   var list = prompts || [];
   for (var i = 0; i < list.length; i++) {
-    var ts = list[i] && Array.isArray(list[i].tags) ? list[i].tags : [];
+    var p = list[i];
+    if (!p) continue;
+    if (!includeArchived && p.archived) continue;
+    var ts = Array.isArray(p.tags) ? p.tags : [];
     for (var j = 0; j < ts.length; j++) {
       var t = asStr(ts[j]).trim();
       if (!t) continue;
@@ -1280,8 +1299,9 @@ function tagCounts(prompts) {
 /**
  * Tags sorted by frequency (desc), ties alphabetical. Optional max truncation.
  */
-function topTags(prompts, max) {
-  var counts = tagCounts(prompts);
+function topTags(prompts, max, opts) {
+  // Back-compat: (prompts, max) or (prompts, max, opts)
+  var counts = tagCounts(prompts, opts || {});
   var tags = Object.keys(counts);
   tags.sort(function (a, b) {
     var d = counts[b] - counts[a];
@@ -1295,19 +1315,25 @@ function topTags(prompts, max) {
 /**
  * Apply a list-filter chip selection.
  * @param {{ type: string, category?: string }} selection
- * @returns {{ favoritesOnly: boolean, categoryFilter: string }}
+ * @returns {{ favoritesOnly: boolean, categoryFilter: string, archivedOnly?: boolean }}
  */
 function selectListFilter(selection, currentState) {
   var sel = selection && typeof selection === "object" ? selection : {};
   var cur = currentState && typeof currentState === "object" ? currentState : {};
   var curTag = asStr(cur.tagFilter).trim();
   var type = asStr(sel.type).trim().toLowerCase();
+  if (type === "archived") {
+    // Toggle back to All when already in archived view.
+    if (cur.archivedOnly) return { favoritesOnly: false, categoryFilter: "all" };
+    return { favoritesOnly: false, categoryFilter: "all", archivedOnly: true };
+  }
   if (type === "tag") {
     var t = asStr(sel.tag).trim();
     var nextTag = t && t.toLowerCase() !== curTag.toLowerCase() ? t : "";
     var out = {
-      favoritesOnly: !!cur.favoritesOnly,
+      favoritesOnly: !!cur.favoritesOnly && !cur.archivedOnly,
       categoryFilter: asStr(cur.categoryFilter) || "all",
+      archivedOnly: !!cur.archivedOnly,
     };
     if (nextTag) out.tagFilter = nextTag;
     return out;
@@ -1330,13 +1356,20 @@ function selectListFilter(selection, currentState) {
 function listFilterEquals(a, b) {
   a = a || {};
   b = b || {};
-  return !!a.favoritesOnly === !!b.favoritesOnly && asStr(a.categoryFilter) === asStr(b.categoryFilter) && asStr(a.tagFilter) === asStr(b.tagFilter);
+  return (
+    !!a.favoritesOnly === !!b.favoritesOnly &&
+    !!a.archivedOnly === !!b.archivedOnly &&
+    asStr(a.categoryFilter) === asStr(b.categoryFilter) &&
+    asStr(a.tagFilter) === asStr(b.tagFilter)
+  );
 }
 
 function listFilterSignature(state) {
   state = state || {};
   var base;
-  if (state.favoritesOnly) {
+  if (state.archivedOnly) {
+    base = "archived";
+  } else if (state.favoritesOnly) {
     base = "favorites";
   } else {
     var cat = asStr(state.categoryFilter);

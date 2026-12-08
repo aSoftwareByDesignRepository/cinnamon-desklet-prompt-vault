@@ -291,6 +291,9 @@ def sanitize_prompt(raw: Any) -> dict[str, Any] | None:
     pid = raw.get("id")
     if not is_safe_prompt_id(pid):
         pid = str(uuid.uuid4())
+    archived = bool(raw.get("archived"))
+    # Archived prompts are hidden and must not keep a global hotkey slot.
+    hotkey_slot = 0 if archived else normalize_slot(raw.get("hotkeySlot"))
     return {
         "id": pid,
         "title": title,
@@ -300,7 +303,8 @@ def sanitize_prompt(raw: Any) -> dict[str, Any] | None:
         "tags": normalize_tags(raw.get("tags")),
         "notes": _clamp(raw.get("notes"), LIMITS["notes"]),
         "favorite": bool(raw.get("favorite")),
-        "hotkeySlot": normalize_slot(raw.get("hotkeySlot")),
+        "archived": archived,
+        "hotkeySlot": hotkey_slot,
         "createdAt": raw.get("createdAt") if isinstance(raw.get("createdAt"), str) else iso_now(),
         "updatedAt": raw.get("updatedAt") if isinstance(raw.get("updatedAt"), str) else iso_now(),
         "lastUsedAt": raw.get("lastUsedAt") if isinstance(raw.get("lastUsedAt"), str) else None,
@@ -507,11 +511,19 @@ def filter_prompts(
     favorites_only: bool = False,
     category: str = "",
     sort_mode: str = "recent",
+    archived_only: bool = False,
 ) -> list[dict[str, Any]]:
     q = (query or "").strip().lower()
     mode = normalize_sort_mode(sort_mode)
     out: list[dict[str, Any]] = []
     for p in prompts:
+        is_archived = bool(p.get("archived"))
+        if archived_only:
+            if not is_archived:
+                continue
+        else:
+            if is_archived:
+                continue
         if favorites_only and not p.get("favorite"):
             continue
         if category and category != "all" and (p.get("category") or "") != category:
@@ -553,10 +565,14 @@ def filter_prompts(
     return out
 
 
-def list_categories(prompts: list[dict[str, Any]]) -> list[str]:
+def list_categories(
+    prompts: list[dict[str, Any]], *, include_archived: bool = False
+) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
     for p in prompts:
+        if not include_archived and p.get("archived"):
+            continue
         cat = (p.get("category") or "").strip()
         if not cat or cat.lower() in seen:
             continue
@@ -584,6 +600,8 @@ def upsert_prompt(
     )
     if not cleaned:
         raise VaultError("title and prompt text are required")
+    # sanitize_prompt already clears slot for archived prompts; honor that.
+    slot = normalize_slot(cleaned.get("hotkeySlot"))
     if slot:
         for p in prompts:
             if p.get("id") != cleaned["id"] and normalize_slot(p.get("hotkeySlot")) == slot:
@@ -599,6 +617,11 @@ def upsert_prompt(
         cleaned["lastUsedAt"] = prior.get("lastUsedAt")
         cleaned["createdAt"] = prior.get("createdAt") or cleaned["createdAt"]
         cleaned["favorite"] = bool(values.get("favorite", prior.get("favorite")))
+        # Preserve archived unless the caller explicitly set it.
+        if "archived" not in values:
+            cleaned["archived"] = bool(prior.get("archived"))
+            if cleaned["archived"]:
+                cleaned["hotkeySlot"] = 0
     next_list.append(cleaned)
     return next_list, cleaned
 
@@ -614,6 +637,23 @@ def toggle_favorite(prompts: list[dict[str, Any]], prompt_id: str) -> list[dict[
         if q.get("id") == prompt_id:
             q["favorite"] = not bool(q.get("favorite"))
             q["updatedAt"] = iso_now()
+        out.append(q)
+    return out
+
+
+def set_archived(
+    prompts: list[dict[str, Any]], prompt_id: str, archived: bool
+) -> list[dict[str, Any]]:
+    now = iso_now()
+    out = []
+    for p in prompts:
+        q = dict(p)
+        if q.get("id") == prompt_id:
+            q["archived"] = bool(archived)
+            q["updatedAt"] = now
+            if q["archived"]:
+                # Superseded prompts should not remain on global paste keys.
+                q["hotkeySlot"] = 0
         out.append(q)
     return out
 

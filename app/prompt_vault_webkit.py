@@ -292,7 +292,7 @@ class PromptVaultApp(Gtk.Application):
         if not isinstance(payload, dict):
             return
 
-        # Import always uses the native chooser — ignore any path from page script.
+        # Import/backup always use native choosers — ignore any path from page script.
         op = payload.get("op")
         if op == "import_merge":
             path = self._choose_import_file()
@@ -300,6 +300,17 @@ class PromptVaultApp(Gtk.Application):
                 self._reply(
                     payload.get("callback"),
                     {"ok": False, "error": "Import cancelled.", "code": "cancelled"},
+                )
+                return
+            payload = dict(payload)
+            payload["path"] = path
+            payload["_fromChooser"] = True
+        elif op == "backup":
+            path = self._choose_backup_file()
+            if not path:
+                self._reply(
+                    payload.get("callback"),
+                    {"ok": False, "error": "Backup cancelled.", "code": "cancelled"},
                 )
                 return
             payload = dict(payload)
@@ -334,9 +345,47 @@ class PromptVaultApp(Gtk.Application):
         filt.add_pattern("*.json")
         chooser.add_filter(filt)
         try:
+            data = vault.data_dir()
+            if data.is_dir():
+                chooser.set_current_folder(str(data))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             if chooser.run() != Gtk.ResponseType.OK:
                 return None
             return chooser.get_filename()
+        finally:
+            chooser.destroy()
+
+    def _choose_backup_file(self) -> str | None:
+        stamp = vault.iso_now().replace(":", "").replace("+", "")
+        default_name = f"prompts-backup-{stamp}.json"
+        chooser = Gtk.FileChooserDialog(
+            title="Save backup",
+            transient_for=self.window,
+            action=Gtk.FileChooserAction.SAVE,
+        )
+        chooser.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        chooser.add_button("Save backup", Gtk.ResponseType.OK)
+        chooser.set_do_overwrite_confirmation(True)
+        chooser.set_current_name(default_name)
+        filt = Gtk.FileFilter()
+        filt.set_name("JSON files")
+        filt.add_pattern("*.json")
+        chooser.add_filter(filt)
+        try:
+            data = vault.data_dir()
+            if data.is_dir():
+                chooser.set_current_folder(str(data))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            if chooser.run() != Gtk.ResponseType.OK:
+                return None
+            name = chooser.get_filename()
+            if name and not name.lower().endswith(".json"):
+                name = name + ".json"
+            return name
         finally:
             chooser.destroy()
 
